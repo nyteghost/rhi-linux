@@ -84,6 +84,12 @@ DXVK uses the same names), so ReShade stays active as long as the file is there.
 `rhi uninstall`; taking the override out of the launch options isn't enough. The override is still needed for
 `opengl32.dll` and in Lutris.
 
+Installs also copy ReShade's standard shaders (crosire/reshade-shaders, slim) into `<game>/reshade-shaders`,
+where RHI's ReShade.ini looks. They're downloaded once to `~/.local/share/RHI/shaders` and refreshed by
+`rhi update` once a week. A `reshade-shaders` folder you made yourself is left alone; in one RHI made,
+uninstall removes only the files RHI copied, so shaders you add there stay. `--no-shaders` (or the GUI tick)
+skips them.
+
 Some RenoDX mods only work with one DirectX version ("DX11 Only"). When the game can run another one, rhi
 says so: set the game's renderer to that version before playing, or the mod won't load.
 

@@ -86,6 +86,8 @@
                     Command="{Binding UninstallCommand}" />
           </WrapPanel>
           <StackPanel Spacing="2">
+            <CheckBox IsChecked="{Binding InstallShaders}"
+                      Content="Also install ReShade's standard shaders (a reshade-shaders folder of your own is left alone)" />
             <CheckBox IsChecked="{Binding ForceReplace}"
                       Content="Replace a DLL with the same name that isn't ReShade (kept as .original and restored on remove)" />
             <CheckBox IsChecked="{Binding PurgeIni}"

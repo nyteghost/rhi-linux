@@ -254,7 +254,8 @@ public sealed class GameActions
     }
 
     /// <summary>ReShade (staged and deployed) plus the planned RenoDX or Luma mod.</summary>
-    public async Task<ActionResult> InstallAsync(InstallPlan plan, bool force, IProgress<(string message, double percent)>? progress)
+    public async Task<ActionResult> InstallAsync(InstallPlan plan, bool force, IProgress<(string message, double percent)>? progress,
+        bool shaders = true)
     {
         if (!plan.CanInstall) return ActionResult.Failed(plan.Problem!);
         var info = plan.Info;
@@ -275,6 +276,7 @@ public sealed class GameActions
         try { rs = ReShadeDeployer.Deploy(game.Name, game.AppId, info.InstallPath, info.ReShadeDll, info.Is32Bit, force); }
         catch (ForeignDllException ex) { return ActionResult.Failed(ex.Message); }
         result.Lines.Add($"Installed ReShade {rs.Version} as {rs.DllName}{(rs.CreatedIni ? " (+ ReShade.ini)" : "")}");
+        if (shaders) result.Lines.Add(await InstallShadersAsync(info.InstallPath, progress).ConfigureAwait(false));
 
         bool compat = _ctx.Manifest?.LumaRenodxCompat?.Contains(game.Name, StringComparer.OrdinalIgnoreCase) == true;
 
@@ -315,6 +317,24 @@ public sealed class GameActions
         return result;
     }
 
+    /// <summary>ReShade's standard shaders into the game folder. Never fails the install: ReShade works without them.</summary>
+    private async Task<string> InstallShadersAsync(string installPath, IProgress<(string message, double percent)>? progress)
+    {
+        if (!ShaderStore.IsStaged && !await ShaderStore.DownloadAsync(_ctx.Http, progress).ConfigureAwait(false))
+            return "Couldn't download ReShade's shaders (see the log); ReShade works without them.";
+        try
+        {
+            return ShaderStore.Deploy(installPath) == ShaderDeployResult.Installed
+                ? "Installed ReShade's standard shaders (reshade-shaders)"
+                : "Kept your own reshade-shaders folder";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            CrashReporter.Log($"[GameActions.InstallShadersAsync] {ex.Message}");
+            return $"Couldn't copy the shaders: {ex.Message}";
+        }
+    }
+
     // ── uninstall ──────────────────────────────────────────────────────────────
 
     /// <summary>Removes RenoDX, Luma and ReShade that RHI installed. purgeIni also deletes a ReShade.ini RHI created.</summary>
@@ -339,6 +359,14 @@ public sealed class GameActions
             result.Lines.Add($"Removed ReShade ({state.ReShade.DllName}){(purgeIni && state.ReShade.CreatedIni ? " and ReShade.ini" : "")}");
             if (!purgeIni && state.ReShade.CreatedIni)
                 result.Lines.Add("ReShade.ini kept (your ReShade settings).");
+        }
+        try
+        {
+            if (ShaderStore.Remove(info.InstallPath)) result.Lines.Add("Removed the shaders RHI installed (any you added are kept)");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            result.Lines.Add($"Couldn't remove the shaders: {ex.Message}");
         }
 
         if (!state.Any) result.Lines.Add($"Nothing installed by RHI in {info.InstallPath}.");
@@ -380,6 +408,29 @@ public sealed class GameActions
                 }
             }
         }
+
+        // Shaders: downloaded again once a week, then copied into the folders RHI made
+        if (checkOnly)
+            result.Lines.Add(ShaderStore.StagedAt is { } at ? $"Shaders: downloaded {at.ToLocalTime():d}" : "Shaders: not downloaded");
+        else if (ShaderStore.IsStaged && ShaderStore.IsStale)
+        {
+            if (await ShaderStore.DownloadAsync(_ctx.Http, progress).ConfigureAwait(false))
+            {
+                int n = 0;
+                foreach (var r in ReShadeDeployer.LoadAll().Where(r => ShaderStore.IsRhiManaged(r.InstallPath)))
+                {
+                    try { ShaderStore.Deploy(r.InstallPath); n++; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        result.Lines.Add($"  Shaders {r.GameName}: {ex.Message}");
+                        problems++;
+                    }
+                }
+                result.Lines.Add($"Shaders: refreshed, updated in {n} game(s)");
+            }
+            else result.Lines.Add("Shaders: couldn't refresh (see the log)");
+        }
+        else if (ShaderStore.IsStaged) result.Lines.Add("Shaders: current");
 
         // RenoDX
         foreach (var r in _ctx.Mods.LoadAll())

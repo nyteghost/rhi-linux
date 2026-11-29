@@ -25,6 +25,7 @@ public static class Program
         Install options:
           --luma            Install the game's Luma mod instead of RenoDX
           --reshade-only    Install ReShade only (e.g. you placed the addon yourself)
+          --no-shaders      Don't copy ReShade's standard shaders into the game folder
           --api <list>      Override the detected API: dx9, dx11, dx12, opengl ... (comma separated)
           --force           Back up a non-ReShade DLL with the same name as .original and install over it;
                             also allows Vulkan-only games
@@ -127,6 +128,7 @@ public static class Program
                 case "--purge": o.Purge = true; break;
                 case "--check": o.CheckOnly = true; break;
                 case "--wiki": o.UseWiki = true; break;
+                case "--no-shaders": o.NoShaders = true; break;
                 default:
                     if (a.StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException($"unknown option {a}");
                     o.Positional.Add(a);

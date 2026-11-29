@@ -23,6 +23,7 @@ public sealed class CliOptions
     public bool Purge { get; set; }
     public bool CheckOnly { get; set; }
     public bool UseWiki { get; set; }
+    public bool NoShaders { get; set; }
     public string? Api { get; set; }
     public List<string> Positional { get; } = new();
 }
@@ -235,7 +236,7 @@ public static class Commands
             return 0;
         }
 
-        var result = await actions.InstallAsync(plan, o.Force, new ConsoleProgress());
+        var result = await actions.InstallAsync(plan, o.Force, new ConsoleProgress(), shaders: !o.NoShaders);
         foreach (var line in result.Lines) Console.WriteLine(line);
         if (!result.Ok) return Fail(result.Error!);
 

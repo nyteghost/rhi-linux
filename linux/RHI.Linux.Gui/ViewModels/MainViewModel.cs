@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _status = "Starting…";
     [ObservableProperty] private bool _forceReplace;
     [ObservableProperty] private bool _purgeIni;
+    [ObservableProperty] private bool _installShaders = true;
 
     public bool IsIdle => !IsBusy;
     public bool HasSelection => SelectedGame != null;
@@ -134,7 +135,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             foreach (var note in plan.Notes) AddLog("Note: " + note);
 
-            var result = await _actions.InstallAsync(plan, ForceReplace, NewProgress());
+            var result = await _actions.InstallAsync(plan, ForceReplace, NewProgress(), shaders: InstallShaders);
             foreach (var line in result.Lines) AddLog(line);
             game.RefreshInstalled();
             if (result.Ok)
