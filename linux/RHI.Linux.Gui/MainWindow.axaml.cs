@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         try
         {
             await Clipboard.SetTextAsync(option);
-            _vm.Status = "Launch option copied. Paste it into the game's Properties > General > Launch Options in Steam.";
+            _vm.Status = $"Copied: {option}";
         }
         catch (InvalidOperationException ex)
         {

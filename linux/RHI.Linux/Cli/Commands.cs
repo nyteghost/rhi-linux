@@ -73,10 +73,10 @@ public static class Commands
         Console.WriteLine($"Mods: {ctx.AllMods.Count} from {ctx.ModSource}{(o.Luma ? $", {ctx.LumaMods.Count} Luma" : "")}");
         Console.WriteLine();
 
-        var table = new List<string[]> { new[] { "APPID", "GAME", "ENGINE", "API", "BIT", o.Luma ? "MOD / LUMA" : "MOD", "INSTALLED" } };
+        var table = new List<string[]> { new[] { "ID", "GAME", "ENGINE", "API", "BIT", o.Luma ? "MOD / LUMA" : "MOD", "INSTALLED" } };
         table.AddRange(rows.Select(r => new[]
         {
-            r.Info.Game.AppId.ToString(), Trim(r.Info.Game.Name, 38), r.Info.EngineLabel,
+            r.Info.Game.Key, Trim(r.Info.Game.Name, 38), r.Info.EngineLabel,
             r.Info.HasWindowsExe ? r.Info.ApiLabel : "no .exe", r.Info.HasWindowsExe ? (r.Info.Is32Bit ? "32" : "64") : "-",
             Trim(r.ModLabel, 34), r.InstalledLabel,
         }));
@@ -130,6 +130,8 @@ public static class Commands
         public object ToJson() => new
         {
             appId = Info.Game.AppId,
+            key = Info.Game.Key,
+            source = Info.Game.Source.ToString(),
             name = Info.Game.Name,
             root = Info.Game.RootPath,
             installPath = Info.InstallPath,
@@ -160,7 +162,7 @@ public static class Commands
 
         var info = ctx.Analyze(game, o.Api);
         var mod = ctx.MatchRenoDx(info);
-        Console.WriteLine($"{game.Name}  (Steam {game.AppId})");
+        Console.WriteLine($"{game.Name}  ({game.SourceLabel} {game.Key})");
         Console.WriteLine($"  Folder:     {game.RootPath}");
         Console.WriteLine($"  Exe folder: {info.InstallPath}");
         Console.WriteLine($"  Exe:        {info.ExePath ?? "none found (native Linux build?)"}");
@@ -169,6 +171,7 @@ public static class Commands
         Console.WriteLine($"  ReShade as: {info.ReShadeDll}");
         Console.WriteLine($"  RenoDX:     {(mod == null ? "none" : DescribeMod(mod))}{(mod?.SnapshotUrl != null ? $"  {RhiContext.ForBitness(mod, info.Is32Bit).SnapshotUrl}" : "")}");
         if (mod?.Notes is { Length: > 0 } notes) Console.WriteLine($"  Notes:      {notes}");
+        if (GameActions.ApiOnlyNote(info, mod) is { } apiNote) Console.WriteLine($"  Note:       {apiNote}");
         if (mod?.NexusUrl != null) Console.WriteLine($"  Nexus:      {mod.NexusUrl}");
         if (o.Luma)
         {
@@ -177,10 +180,11 @@ public static class Commands
         }
         PrintInstalled(ctx, info);
         var tool = ctx.CompatToolFor(game);
-        if (tool != null)
-            Console.WriteLine($"  Proton:     {tool.Describe}");
-        Console.WriteLine($"  Launch:     {ProtonLaunch.HdrLaunchOption(new[] { info.ReShadeDll })}");
-        if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
+        if (game.ExePath != null) Console.WriteLine($"  Starts:     {game.ExePath}");
+        Console.WriteLine($"  Runs with:  {GameActions.RunnerLabel(game, tool)}{(tool != null && !tool.IsGameSetting && tool.Name != null && game.Source == GameSource.Steam ? " (Steam's default for all games)" : "")}");
+        var setup = GameActions.LaunchSetupFor(game, info.ReShadeDll);
+        Console.WriteLine($"  {setup.Title}: {setup.Value}");
+        PrintWarning(GameActions.ProtonWarning(game, tool));
         return 0;
     }
 
@@ -190,7 +194,9 @@ public static class Commands
         var rdx = ctx.Mods.FindRecord(info.Game.Name, info.InstallPath);
         var luma = LumaService.GetRecordByPath(info.InstallPath);
         if (rs == null && rdx == null && luma == null) { Console.WriteLine("  Installed:  nothing by RHI"); return; }
-        if (rs != null) Console.WriteLine($"  Installed:  ReShade {rs.Version} as {rs.DllName}");
+        if (rs != null) Console.WriteLine($"  Installed:  ReShade {rs.Version} as {rs.DllName}" +
+                                          (info.Game.Source != GameSource.Lutris && ProtonLaunch.LoadsWithoutOverride(rs.DllName)
+                                              ? " (Proton loads it even without the launch option; uninstall to turn it off)" : ""));
         if (rdx != null) Console.WriteLine($"              RenoDX {rdx.AddonFileName} {AuxInstallService.ReadInstalledVersion(ModInstallService.GetAddonDeployPath(info.InstallPath), rdx.AddonFileName)}");
         if (luma != null) Console.WriteLine($"              Luma ({luma.GameName}) build {luma.InstalledBuildNumber}");
     }
@@ -224,8 +230,8 @@ public static class Commands
         if (o.DryRun)
         {
             Console.WriteLine("\nDry run: nothing was changed.");
-            Console.WriteLine($"Launch option would be:  {plan.LaunchOption}");
-            if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
+            Console.WriteLine($"{plan.Launch.Title} would be:  {plan.Launch.Value}");
+            PrintWarning(GameActions.ProtonWarning(game, tool));
             return 0;
         }
 
@@ -233,28 +239,25 @@ public static class Commands
         foreach (var line in result.Lines) Console.WriteLine(line);
         if (!result.Ok) return Fail(result.Error!);
 
-        PrintLaunchOption(result.LaunchOption ?? plan.LaunchOption, tool);
+        PrintLaunchSetup(result.Launch ?? plan.Launch, GameActions.ProtonWarning(game, tool));
         return 0;
     }
 
-    private static void PrintLaunchOption(string launchOption, CompatTool? tool)
+    private static void PrintLaunchSetup(LaunchSetup setup, string? warning)
     {
         Console.WriteLine();
-        Console.WriteLine("Set this as the game's Steam launch option (Properties > General > Launch Options):");
-        Console.WriteLine($"  {launchOption}");
-        if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
-        else if (tool != null) Console.WriteLine($"Proton: {tool.Describe}");
-        Console.WriteLine("Turn HDR on for the monitor in KDE's display settings and in the game, then press Home in game for the");
-        Console.WriteLine("ReShade menu (RenoDX's settings are in its RenoDX tab).");
+        Console.WriteLine($"{setup.Title}:");
+        Console.WriteLine($"  {setup.Value}");
+        Console.WriteLine(setup.Help);
+        PrintWarning(warning);
     }
 
-    private static void PrintProtonWarning(CompatTool tool)
+    private static void PrintWarning(string? warning)
     {
+        if (warning == null) return;
         Console.WriteLine();
-        Console.WriteLine($"Warning: this game runs with {tool.Describe}.");
-        Console.WriteLine("  With Valve's Proton builds games often report \"hardware does not support HDR\". Pick GE-Proton or");
-        Console.WriteLine("  Proton-CachyOS under the game's Properties > Compatibility (install GE-Proton with ProtonUp-Qt).");
-        Console.WriteLine("  Steam saves this setting when it closes, so a change you just made may not show here yet.");
+        Console.WriteLine("Warning: " + warning);
+        Console.WriteLine("  (Steam saves this setting when it closes, so a change you just made may not show here yet.)");
     }
 
     // ── uninstall ──────────────────────────────────────────────────────────────
@@ -285,9 +288,9 @@ public static class Commands
 
     // ── helpers ────────────────────────────────────────────────────────────────
 
-    private static SteamGame? ResolveOrExplain(RhiContext ctx, CliOptions o)
+    private static LibraryGame? ResolveOrExplain(RhiContext ctx, CliOptions o)
     {
-        if (o.Positional.Count == 0) { Console.Error.WriteLine("Which game? Give a name, part of a name or a Steam app id."); return null; }
+        if (o.Positional.Count == 0) { Console.Error.WriteLine("Which game? Give a name, part of a name, a Steam app id or an id from 'rhi scan'."); return null; }
         var query = string.Join(' ', o.Positional);
         var games = ctx.ScanGames();
         var (game, candidates) = ctx.Resolve(query, games);
@@ -296,7 +299,7 @@ public static class Commands
         else
         {
             Console.Error.WriteLine($"'{query}' matches {candidates.Count} games; be more specific or use the app id:");
-            foreach (var c in candidates.Take(15)) Console.Error.WriteLine($"  {c.AppId,-10} {c.Name}");
+            foreach (var c in candidates.Take(15)) Console.Error.WriteLine($"  {c.Key,-24} {c.Name}");
         }
         return null;
     }

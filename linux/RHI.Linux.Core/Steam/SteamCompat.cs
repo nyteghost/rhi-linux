@@ -34,13 +34,16 @@ public sealed record CompatTool(string? Name, bool IsGameSetting, ProtonHdrSuppo
 public static class SteamCompat
 {
     /// <summary>The compatibility tool Steam uses for <paramref name="appId"/>, or null when no config.vdf was found.</summary>
-    public static CompatTool? ForApp(IEnumerable<string> steamRoots, int appId)
+    public static CompatTool? ForApp(IEnumerable<string> steamRoots, int appId) => ForKey(steamRoots, appId.ToString());
+
+    /// <summary>Same, by CompatToolMapping key (a Steam app id, or a shortcut's unsigned id).</summary>
+    public static CompatTool? ForKey(IEnumerable<string> steamRoots, string key)
     {
         foreach (var root in steamRoots)
         {
             var path = System.IO.Path.Combine(root, "config", "config.vdf");
             if (!File.Exists(path)) continue;
-            try { return ForApp(File.ReadAllText(path), appId); }
+            try { return ForKey(File.ReadAllText(path), key); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 CrashReporter.Log($"[SteamCompat.ForApp] Couldn't read '{path}' — {ex.Message}");
@@ -49,10 +52,12 @@ public static class SteamCompat
         return null;
     }
 
-    public static CompatTool ForApp(string configVdfText, int appId)
+    public static CompatTool ForApp(string configVdfText, int appId) => ForKey(configVdfText, appId.ToString());
+
+    public static CompatTool ForKey(string configVdfText, string key)
     {
         var mapping = Vdf.Parse(configVdfText).At("InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping");
-        var game = ToolName(mapping, appId.ToString());
+        var game = ToolName(mapping, key);
         if (game != null) return new CompatTool(game, IsGameSetting: true, Classify(game));
         var global = ToolName(mapping, "0");
         if (global != null) return new CompatTool(global, IsGameSetting: false, Classify(global));

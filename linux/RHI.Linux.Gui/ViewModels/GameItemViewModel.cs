@@ -35,15 +35,25 @@ public sealed partial class GameItemViewModel : ObservableObject
 
     public string Name => Info.Game.Name;
     public int AppId => Info.Game.AppId;
+    public string Key => Info.Game.Key;
+    public string SourceLabel => Info.Game.SourceLabel;
     public bool HasWindowsExe => Info.HasWindowsExe;
     public string EngineLabel => Info.Engine == RenoDXCommander.Models.EngineType.Unknown ? "Unknown engine" : Info.EngineLabel;
     public string ApiLabel => HasWindowsExe ? Info.ApiLabel : "No Windows exe";
     public string BitLabel => Info.Is32Bit ? "32-bit" : "64-bit";
-    public string ProtonLabel => Proton?.Label ?? "Proton unknown";
-    public bool ProtonWarning => HasWindowsExe && Proton?.NeedsHdrWarning == true;
-    public string ProtonWarningText => Proton == null ? "" :
-        $"This game runs with {Proton.Describe}. With Valve's Proton builds games often say \"hardware does not support HDR\". " +
-        "Pick GE-Proton or Proton-CachyOS under the game's Properties > Compatibility in Steam.";
+    public string ProtonLabel => GameActions.RunnerLabel(Info.Game, Proton);
+    /// <summary>Proton / runner warning and the "DX11 Only" mod note, whichever apply.</summary>
+    public string? ProtonWarningText
+    {
+        get
+        {
+            if (!HasWindowsExe) return null;
+            var parts = new[] { GameActions.ProtonWarning(Info.Game, Proton), GameActions.ApiOnlyNote(Info, Mod) }
+                .Where(p => p != null).ToList();
+            return parts.Count == 0 ? null : string.Join("\n\n", parts);
+        }
+    }
+    public bool ProtonWarning => ProtonWarningText != null;
     public string ExeFolder => Info.InstallPath;
 
     // ── Matches ────────────────────────────────────────────────────────────────
@@ -55,6 +65,7 @@ public sealed partial class GameItemViewModel : ObservableObject
     public bool CanInstallReShade => HasWindowsExe;
     public string? ModPageUrl => Mod?.NexusUrl ?? Mod?.NameUrl;
 
+    public string InstallReShadeLabel => _installed.ReShade != null ? "Reinstall ReShade" : "Install ReShade only";
     public string InstallRenoDxLabel => _installed.RenoDx != null ? "Reinstall ReShade + RenoDX" : "Install ReShade + RenoDX";
     public string InstallLumaLabel => _installed.Luma != null ? "Reinstall ReShade + Luma" : "Install ReShade + Luma";
 
@@ -83,20 +94,30 @@ public sealed partial class GameItemViewModel : ObservableObject
         get
         {
             if (!HasWindowsExe) return "Native";
-            if (_installed.RenoDx != null) return "RenoDX";
-            if (_installed.Luma != null) return "Luma";
-            if (_installed.ReShade != null) return "ReShade";
-            if (Mod != null)
-            {
-                if (Mod.SnapshotUrl == null) return Mod.NexusUrl != null ? "Nexus" : "Manual";
-                return Mod.IsGenericUnreal || Mod.IsGenericUnity ? "Generic" : "Mod available";
-            }
-            return LumaMod != null ? "Luma available" : "";
+            var tag = Info.Game.Launcher != null ? RhiLinux.Launchers.LauncherGames.ShortName(Info.Game.Launcher) : Info.Game.Source switch { GameSource.SteamShortcut => "Shortcut", GameSource.Lutris => "Lutris", _ => "" };
+            var state = InstallState();
+            if (tag.Length == 0) return state;
+            return state.Length == 0 ? tag : $"{tag} · {state}";
         }
     }
 
-    public string LaunchOption =>
-        ProtonLaunch.HdrLaunchOption(new[] { _installed.ReShade?.DllName ?? Info.ReShadeDll });
+    private string InstallState()
+    {
+        if (_installed.RenoDx != null) return "RenoDX";
+        if (_installed.Luma != null) return "Luma";
+        if (_installed.ReShade != null) return "ReShade";
+        if (Mod != null)
+        {
+            if (Mod.SnapshotUrl == null) return Mod.NexusUrl != null ? "Nexus" : "Manual";
+            return Mod.IsGenericUnreal || Mod.IsGenericUnity ? "Generic" : "Mod available";
+        }
+        return LumaMod != null ? "Luma available" : "";
+    }
+
+    private LaunchSetup Launch => GameActions.LaunchSetupFor(Info.Game, _installed.ReShade?.DllName ?? Info.ReShadeDll);
+    public string LaunchHeader => Launch.Title;
+    public string LaunchOption => Launch.Value;
+    public string LaunchHelp => Launch.Help;
 
     /// <summary>Re-reads RHI's install records after an install, uninstall or update.</summary>
     public void RefreshInstalled()
@@ -109,6 +130,9 @@ public sealed partial class GameItemViewModel : ObservableObject
         OnPropertyChanged(nameof(LumaStatus));
         OnPropertyChanged(nameof(ListStatus));
         OnPropertyChanged(nameof(LaunchOption));
+        OnPropertyChanged(nameof(LaunchHeader));
+        OnPropertyChanged(nameof(LaunchHelp));
+        OnPropertyChanged(nameof(InstallReShadeLabel));
         OnPropertyChanged(nameof(InstallRenoDxLabel));
         OnPropertyChanged(nameof(InstallLumaLabel));
     }

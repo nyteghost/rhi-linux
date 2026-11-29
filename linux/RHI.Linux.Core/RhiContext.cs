@@ -7,13 +7,15 @@ using RenoDXCommander;
 using RenoDXCommander.Models;
 using RenoDXCommander.Services;
 using RhiLinux.Install;
+using RhiLinux.Launchers;
+using RhiLinux.Lutris;
 using RhiLinux.Steam;
 
 namespace RhiLinux.Core;
 
 /// <summary>Everything RHI works out about one game before installing.</summary>
 public sealed record GameInfo(
-    SteamGame Game,
+    LibraryGame Game,
     string InstallPath,
     EngineType Engine,
     string? ExePath,
@@ -146,13 +148,57 @@ public sealed class RhiContext : IDisposable
 
     // ── Games ──────────────────────────────────────────────────────────────────
 
-    /// <summary>Which Proton Steam runs the game with (null when Steam's config.vdf can't be found).</summary>
-    public CompatTool? CompatToolFor(SteamGame game) => SteamCompat.ForApp(Scanner.SteamRoots, game.AppId);
-
-    public List<SteamGame> ScanGames()
+    /// <summary>
+    /// Which Proton Steam runs the game with: by app id for Steam games, by the unsigned shortcut id for non-Steam
+    /// shortcuts. Null for Lutris games and when Steam's config.vdf can't be found.
+    /// </summary>
+    public CompatTool? CompatToolFor(LibraryGame game) => game.Source switch
     {
-        var games = Scanner.FindGames();
-        return games.Where(g => !IsBlacklisted(g.Name)).ToList();
+        GameSource.Steam => SteamCompat.ForApp(Scanner.SteamRoots, game.AppId),
+        GameSource.SteamShortcut => SteamCompat.ForKey(Scanner.SteamRoots, game.ShortcutId.ToString()),
+        _ => null,
+    };
+
+    /// <summary>Also list non-Steam shortcuts and Lutris Wine games (both on by default).</summary>
+    public bool IncludeShortcuts { get; set; } = true;
+    public bool IncludeLutris { get; set; } = true;
+
+    /// <summary>
+    /// Steam games, then non-Steam shortcuts, then Lutris games, then games found inside launcher prefixes
+    /// (Battle.net, Rockstar…). Launcher entries themselves aren't listed; a folder already listed isn't listed again.
+    /// </summary>
+    public List<LibraryGame> ScanGames()
+    {
+        var all = new List<LibraryGame>(Scanner.FindGames());
+        if (IncludeShortcuts) all.AddRange(SteamShortcuts.Find(Scanner.SteamRoots));
+        if (IncludeLutris) all.AddRange(LutrisLibrary.FindForCurrentUser());
+
+        var entries = new List<LibraryGame>();
+        var fromLaunchers = new List<LibraryGame>();
+        List<string>? libraries = null;
+        foreach (var g in all)
+        {
+            if (!LauncherGames.IsLauncher(g)) { entries.Add(g); continue; }
+            libraries ??= Scanner.FindLibraries();
+            var prefix = LauncherGames.PrefixFor(g, libraries);
+            if (prefix == null)
+            {
+                CrashReporter.Log($"[RhiContext.ScanGames] No Wine prefix found for launcher '{g.Name}' ({g.Key})");
+                continue;
+            }
+            fromLaunchers.AddRange(LauncherGames.Find(g, prefix));
+        }
+
+        var seenRoots = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<LibraryGame>();
+        foreach (var g in entries.Concat(fromLaunchers))
+        {
+            if (IsBlacklisted(g.Name)) continue;
+            if (g.Source != GameSource.Steam && !Directory.Exists(g.RootPath)) continue;
+            if (!seenRoots.Add(g.RootPath.TrimEnd('/'))) continue;
+            result.Add(g);
+        }
+        return result.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public bool IsBlacklisted(string name)
@@ -163,12 +209,20 @@ public sealed class RhiContext : IDisposable
     }
 
     /// <summary>Engine, exe folder, bitness and graphics APIs, with the manifest's overrides applied.</summary>
-    public GameInfo Analyze(SteamGame game, string? apiOverride = null)
+    public GameInfo Analyze(LibraryGame game, string? apiOverride = null)
     {
         var (installPath, engine) = Detection.DetectEngineAndPath(game.RootPath);
         if (string.IsNullOrEmpty(installPath)) installPath = game.RootPath;
+        // A game found in a launcher prefix: its exe can be a folder down (_retail_/Wow.exe); ReShade goes beside it
+        if (game.Launcher != null && game.ExePath != null && File.Exists(game.ExePath))
+            installPath = Path.GetDirectoryName(game.ExePath)!;
 
-        var exe = Pe.FindGameExe(installPath);
+        // A shortcut / Lutris game names its exe: use it when it's in the exe folder engine detection found
+        string? exe = null;
+        if (game.ExePath != null && game.ExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(game.ExePath)
+            && string.Equals(Path.GetDirectoryName(game.ExePath), installPath.TrimEnd('/'), StringComparison.Ordinal))
+            exe = game.ExePath;
+        exe ??= Pe.FindGameExe(installPath);
         var machine = exe != null ? Pe.DetectArchitecture(exe) : MachineType.Native;
         bool is32 = machine == MachineType.I386;
         if (Manifest?.ThirtyTwoBitGames?.Contains(game.Name, StringComparer.OrdinalIgnoreCase) == true) is32 = true;
@@ -203,7 +257,7 @@ public sealed class RhiContext : IDisposable
     }
 
     /// <summary>Analyze for the scan: an unreadable folder gives a row with no exe instead of stopping the scan.</summary>
-    public GameInfo SafeAnalyze(SteamGame game)
+    public GameInfo SafeAnalyze(LibraryGame game)
     {
         try { return Analyze(game); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -287,15 +341,22 @@ public sealed class RhiContext : IDisposable
     };
 
     /// <summary>
-    /// Finds a game by Steam app id, exact name, normalised name or a unique part of the name.
+    /// Finds a game by its key ("lutris:slug", "shortcut:123"), Steam app id, shortcut id, exact name, normalised name or a unique part of the name.
     /// Returns the match, or null plus the candidates when the query is ambiguous / unknown.
     /// </summary>
-    public (SteamGame? game, List<SteamGame> candidates) Resolve(string query, List<SteamGame> games)
+    public (LibraryGame? game, List<LibraryGame> candidates) Resolve(string query, List<LibraryGame> games)
     {
+        var byKey = games.FirstOrDefault(g => g.Key.Equals(query, StringComparison.OrdinalIgnoreCase));
+        if (byKey != null) return (byKey, new());
         if (int.TryParse(query, out var appId))
         {
-            var byId = games.FirstOrDefault(g => g.AppId == appId);
+            var byId = games.FirstOrDefault(g => g.Source == GameSource.Steam && g.AppId == appId);
             if (byId != null) return (byId, new());
+        }
+        if (uint.TryParse(query, out var shortcutId))
+        {
+            var byShortcut = games.FirstOrDefault(g => g.Source == GameSource.SteamShortcut && g.Launcher == null && g.ShortcutId == shortcutId);
+            if (byShortcut != null) return (byShortcut, new());
         }
         var exact = games.Where(g => g.Name.Equals(query, StringComparison.OrdinalIgnoreCase)).ToList();
         if (exact.Count == 1) return (exact[0], new());

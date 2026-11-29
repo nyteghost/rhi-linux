@@ -46,18 +46,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (IsBusy) return;
         IsBusy = true;
         Status = "Reading Steam libraries and mod lists…";
-        var keepAppId = SelectedGame?.AppId;
+        var keepKey = SelectedGame?.Key;
         try
         {
             if (_ctx == null)
             {
                 var extra = Directory.Exists("/mnt/Games") ? new[] { "/mnt/Games" } : Array.Empty<string>();
                 var scanner = SteamLibraryScanner.ForCurrentUser(extra);
-                if (scanner.SteamRoots.Count == 0 && scanner.ExtraLibraries.Count == 0)
-                {
-                    Status = "No Steam installation found (looked in ~/.local/share/Steam, ~/.steam and Flatpak).";
-                    return;
-                }
                 _ctx = new RhiContext(scanner);
                 _actions = new GameActions(_ctx);
             }
@@ -81,8 +76,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             _all = items;
             ApplyFilter();
-            SelectedGame = FilteredGames.FirstOrDefault(g => g.AppId == keepAppId) ?? FilteredGames.FirstOrDefault();
-            Status = $"{_all.Count(g => g.HasWindowsExe)} games · {ctx.AllMods.Count} RenoDX mods ({ctx.ModSource}) · {ctx.LumaMods.Count} Luma mods";
+            SelectedGame = FilteredGames.FirstOrDefault(g => g.Key == keepKey) ?? FilteredGames.FirstOrDefault();
+            var steam = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.Steam);
+            var shortcuts = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.SteamShortcut);
+            var lutris = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.Lutris);
+            Status = $"{steam} Steam · {shortcuts} shortcuts · {lutris} Lutris games · {ctx.AllMods.Count} RenoDX mods ({ctx.ModSource}) · {ctx.LumaMods.Count} Luma mods";
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException
                                        or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException)
@@ -141,8 +139,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             game.RefreshInstalled();
             if (result.Ok)
             {
-                Status = $"Installed in {game.Name}. Copy the launch option into Steam, then turn HDR on in the game.";
-                if (result.LaunchOption != null) AddLog("Launch option: " + result.LaunchOption);
+                Status = game.Info.Game.Source == GameSource.Lutris
+                    ? $"Installed in {game.Name}. Add the DLL override in Lutris, then turn HDR on in the game."
+                    : $"Installed in {game.Name}. Copy the launch option into Steam, then turn HDR on in the game.";
+                if (result.Launch != null) AddLog($"{result.Launch.Title}: {result.Launch.Value}");
             }
             else
             {
@@ -173,7 +173,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var result = _actions.Uninstall(game.Info, PurgeIni);
             foreach (var line in result.Lines) AddLog(line);
-            Status = $"Removed from {game.Name}. Take WINEDLLOVERRIDES out of its Steam launch options.";
+            Status = $"Removed from {game.Name}.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {

@@ -22,6 +22,14 @@ public static class ProtonLaunch
     }
 
     /// <summary>True when ReShade can't be loaded by a DLL override (Vulkan-only games need ReShade's Vulkan layer).</summary>
+    /// <summary>
+    /// DLLs that Proton already loads from the game folder without a launch option: its own DXVK / vkd3d builds
+    /// are set to "native", and Wine looks in the exe's folder first. ReShade under these names loads whenever the
+    /// file is there; the override only matters for the others (opengl32) and for plain Wine.
+    /// </summary>
+    public static bool LoadsWithoutOverride(string dllName) =>
+        OverrideKey(dllName) is "dxgi" or "d3d9" or "d3d8" or "d3d11" or "d3d10core";
+
     public static bool IsVulkanOnly(IReadOnlyCollection<GraphicsApiType> apis) =>
         apis.Contains(GraphicsApiType.Vulkan)
         && !apis.Any(a => a is GraphicsApiType.DirectX8 or GraphicsApiType.DirectX9 or GraphicsApiType.DirectX10

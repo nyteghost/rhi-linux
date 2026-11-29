@@ -54,9 +54,20 @@ rhi uninstall "elden ring"    # remove what rhi installed (sentinel restore of a
 rhi update                    # newer ReShade / RenoDX addons / Luma builds for everything rhi installed
 ```
 
-`<game>` is a Steam app id, the name, or a unique part of it. Steam libraries come from
-`libraryfolders.vdf`; `/mnt/Games` is scanned too when it exists, and `--library <dir>` (or
-`RHI_STEAM_LIBRARIES=a:b`) adds more.
+`<game>` is the name, a unique part of it, a Steam app id, or the ID `rhi scan` shows
+(`shortcut:3060399406`, `lutris:some-game`).
+
+**Where games come from**
+- Steam: every library in `libraryfolders.vdf` (`/mnt/Games` too when it exists; `--library <dir>` or
+  `RHI_STEAM_LIBRARIES=a:b` add more). A library on a drive that isn't mounted is skipped.
+- Non-Steam shortcuts ("Add a game"): `userdata/<account>/config/shortcuts.vdf`. They run through Proton only
+  when a compatibility tool is set for them (shortcut › Properties › Compatibility); rhi warns when none is.
+- Lutris Wine games: `~/.local/share/lutris/pga.db` and each game's YAML (Flatpak Lutris too). Lutris has no
+  launch options box, so rhi tells you the DLL override to add in Configure › Runner options › DLL overrides.
+- Games inside a launcher (Battle.net, Rockstar, EA app/Origin, Ubisoft Connect, Epic, GOG Galaxy, Amazon) that
+  runs from Lutris or a Steam shortcut: rhi looks in the launcher's Wine prefix (`drive_c/Program Files…`) and
+  lists each game by its folder name. The launcher itself isn't listed. The DLL override or launch option goes on
+  the launcher's entry; it applies to every game started from it, and games without ReShade aren't affected.
 
 After an install, add the printed launch option in Steam (game › Properties › Launch Options), e.g.
 
@@ -64,9 +75,17 @@ After an install, add the printed launch option in Steam (game › Properties �
 PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 WINEDLLOVERRIDES="dxgi=n,b" %command%
 ```
 
-The override makes Proton load ReShade from the game folder instead of its own builtin DLL; the two
+The override makes Wine load ReShade from the game folder instead of its own builtin DLL; the two
 `PROTON_` variables let the game see HDR (they're spelled out because variables set in a shell config
 usually don't reach Steam). Then turn HDR on for the monitor in KDE and in the game; ReShade's menu is on Home.
+
+Proton already loads `dxgi.dll`, `d3d9.dll` and `d3d8.dll` from the game folder without the override (its own
+DXVK uses the same names), so ReShade stays active as long as the file is there. To turn it off, use
+`rhi uninstall`; taking the override out of the launch options isn't enough. The override is still needed for
+`opengl32.dll` and in Lutris.
+
+Some RenoDX mods only work with one DirectX version ("DX11 Only"). When the game can run another one, rhi
+says so: set the game's renderer to that version before playing, or the mod won't load.
 
 **HDR needs GE-Proton or Proton-CachyOS.** With Valve's builds (Proton Experimental, the default) games
 typically say "hardware does not support HDR". `rhi info` / `rhi install` read the game's Proton from
@@ -97,6 +116,6 @@ Data lives in `~/.local/share/RHI/` (`installed.json`, `luma_installed.json`, `l
 - Left out: NVIDIA profile / driver settings, RTX HDR, Auto HDR, DLDSR, Xbox / Game Pass, the overlay,
   DLSS swaps, OptiScaler, DXVK management, ReLimiter / Display Commander, frame-generation mods.
 - Not yet: Vulkan-only games (need ReShade's Vulkan layer), ReShade shader packs (RenoDX / Luma don't need
-  them), Source engine RenoDX mod, Engine.ini HDR keys, dgVoodoo2 for Luma, stores other than Steam,
-  writing the launch option into Steam's `localconfig.vdf` (printed for now).
+  them), Source engine RenoDX mod, Engine.ini HDR keys, dgVoodoo2 for Luma, Heroic and other launchers,
+  writing the launch option into Steam's `localconfig.vdf` or the override into Lutris (printed for now).
 - A `reshade.ini` `AddonPath` written with Windows backslashes (`.\addons`) isn't resolved on Linux.

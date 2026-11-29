@@ -7,15 +7,89 @@ using RenoDXCommander.Services;
 
 namespace RhiLinux.Steam;
 
-public sealed record SteamGame(int AppId, string Name, string InstallDir, string LibraryPath, string RootPath)
+public enum GameSource { Steam, SteamShortcut, Lutris }
+
+/// <summary>
+/// A game from one of the libraries RHI reads: a Steam app, a non-Steam shortcut in Steam ("Add a game"),
+/// or a Lutris Wine game. AppId is Steam's app id, or the shortcut's id (signed, as Steam stores it); 0 for Lutris.
+/// </summary>
+public sealed record LibraryGame(int AppId, string Name, string InstallDir, string LibraryPath, string RootPath)
 {
+    public GameSource Source { get; init; } = GameSource.Steam;
+
+    /// <summary>The exe a shortcut or Lutris game starts (null for Steam apps).</summary>
+    public string? ExePath { get; init; }
+
+    /// <summary>Lutris: the game's slug and the Wine build it runs with.</summary>
+    public string? LutrisSlug { get; init; }
+    public string? WineVersion { get; init; }
+
+    /// <summary>Wine prefix of a Lutris game or of a launcher shortcut (null when unknown).</summary>
+    public string? WinePrefix { get; init; }
+
+    /// <summary>For a game found inside a launcher's prefix (Battle.net, Rockstar…): the launcher entry's name.</summary>
+    public string? Launcher { get; init; }
+
+    /// <summary>Steam's id for a shortcut: the unsigned form of AppId (compatdata folder, CompatToolMapping key).</summary>
+    public uint ShortcutId => unchecked((uint)AppId);
+
+    /// <summary>Stable id across all sources: "1245620", "shortcut:3912345678", "lutris:some-game".</summary>
+    public string Key => Source switch
+    {
+        GameSource.SteamShortcut when Launcher != null => $"shortcut:{ShortcutId}/{Slug(Name)}",
+        GameSource.SteamShortcut => $"shortcut:{ShortcutId}",
+        GameSource.Lutris => $"lutris:{LutrisSlug}",
+        _ => AppId.ToString(),
+    };
+
+    public string SourceLabel => (Source switch
+    {
+        GameSource.SteamShortcut => "Steam shortcut",
+        GameSource.Lutris => "Lutris",
+        _ => "Steam",
+    }) + (Launcher != null ? $" · {Launcher}" : "");
+
+    /// <summary>"Diablo IV" → "diablo-iv".</summary>
+    public static string Slug(string name)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in name.ToLowerInvariant())
+            sb.Append(char.IsLetterOrDigit(ch) ? ch : '-');
+        var slug = System.Text.RegularExpressions.Regex.Replace(sb.ToString(), "-+", "-").Trim('-');
+        return slug.Length == 0 ? "game" : slug;
+    }
+
+    /// <summary>Store name for RHI's install records.</summary>
+    public string StoreName => Source == GameSource.Lutris ? "Lutris" : "Steam";
+
     public DetectedGame ToDetectedGame() => new()
     {
         Name = Name,
         InstallPath = RootPath,
-        Source = "Steam",
-        SteamAppId = AppId,
+        Source = StoreName,
+        SteamAppId = Source == GameSource.Steam ? AppId : null,
     };
+
+    /// <summary>
+    /// Game folder for an exe: the exe's folder, or for an Unreal exe in Project/Binaries/Win64 the folder above the
+    /// project (so engine detection sees the whole game).
+    /// </summary>
+    public static string RootForExe(string exePath)
+    {
+        var dir = System.IO.Path.GetDirectoryName(exePath) ?? exePath;
+        var platform = System.IO.Path.GetFileName(dir);
+        var binaries = System.IO.Path.GetDirectoryName(dir);
+        if (binaries != null
+            && System.IO.Path.GetFileName(binaries).Equals("Binaries", StringComparison.OrdinalIgnoreCase)
+            && (platform.Equals("Win64", StringComparison.OrdinalIgnoreCase) || platform.Equals("WinGDK", StringComparison.OrdinalIgnoreCase)
+                || platform.Equals("Win32", StringComparison.OrdinalIgnoreCase)))
+        {
+            var project = System.IO.Path.GetDirectoryName(binaries);
+            var root = project != null ? System.IO.Path.GetDirectoryName(project) : null;
+            if (root != null && Directory.Exists(root)) return root;
+        }
+        return dir;
+    }
 }
 
 public sealed class SteamLibraryScanner
@@ -123,9 +197,9 @@ public sealed class SteamLibraryScanner
         return result;
     }
 
-    public List<SteamGame> FindGames()
+    public List<LibraryGame> FindGames()
     {
-        var games = new Dictionary<int, SteamGame>();
+        var games = new Dictionary<int, LibraryGame>();
         foreach (var lib in FindLibraries())
         {
             var steamapps = System.IO.Path.Combine(lib, "steamapps");
@@ -145,7 +219,7 @@ public sealed class SteamLibraryScanner
         return games.Values.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public static SteamGame? ReadAppManifest(string acfPath, string libraryPath)
+    public static LibraryGame? ReadAppManifest(string acfPath, string libraryPath)
     {
         try
         {
@@ -161,7 +235,7 @@ public sealed class SteamLibraryScanner
             var name = state.GetString("name");
             if (string.IsNullOrWhiteSpace(name)) name = $"appid_{appId}";
             var root = System.IO.Path.Combine(libraryPath, "steamapps", "common", installDir);
-            return new SteamGame(appId, name, installDir, libraryPath, root);
+            return new LibraryGame(appId, name, installDir, libraryPath, root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -170,7 +244,7 @@ public sealed class SteamLibraryScanner
         }
     }
 
-    public static bool IsTool(SteamGame g) =>
+    public static bool IsTool(LibraryGame g) =>
         ToolAppIds.Contains(g.AppId)
         || ToolNamePrefixes.Any(p => g.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase));
 

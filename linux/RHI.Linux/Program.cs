@@ -13,13 +13,14 @@ public static class Program
         rhi - RenoDX / Luma / ReShade installer for Steam games on Linux (Proton)
 
         Usage:
-          rhi scan [--luma] [--all] [--json]       List Steam games, engine, API, matching mods, what's installed
+          rhi scan [--luma] [--all] [--json]       List games (Steam, non-Steam shortcuts, Lutris): engine, API, mods, what's installed
           rhi info <game> [--luma] [--api X]       Details for one game and the launch option it needs
           rhi install <game> [options]             ReShade + the game's RenoDX mod (or Luma with --luma)
           rhi uninstall <game> [--purge]           Remove what RHI installed (--purge also deletes ReShade.ini RHI created)
           rhi update [--check]                     Update ReShade, RenoDX addons and Luma mods RHI installed
 
-        <game> is a Steam app id, the game's name, or a unique part of it ("rhi install 1245620").
+        <game> is the game's name, a unique part of it, a Steam app id, or the ID 'rhi scan' shows
+        ("rhi install 1245620", "rhi install lutris:some-game").
 
         Install options:
           --luma            Install the game's Luma mod instead of RenoDX
@@ -69,10 +70,7 @@ public static class Program
         if (o.Libraries.Count == 0 && Directory.Exists("/mnt/Games")) defaultLibs.Add("/mnt/Games");
         var scanner = SteamLibraryScanner.ForCurrentUser(defaultLibs, o.SteamDir);
         if (scanner.SteamRoots.Count == 0 && scanner.ExtraLibraries.Count == 0)
-        {
-            Console.Error.WriteLine("rhi: no Steam installation found. Use --steam-dir or --library.");
-            return 2;
-        }
+            Console.Error.WriteLine("rhi: no Steam installation found (use --steam-dir or --library); only Lutris games will be listed.");
 
         using var ctx = new RhiContext(scanner);
         try

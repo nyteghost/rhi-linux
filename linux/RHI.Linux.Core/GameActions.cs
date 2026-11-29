@@ -4,6 +4,7 @@
 using RenoDXCommander.Models;
 using RenoDXCommander.Services;
 using RhiLinux.Install;
+using RhiLinux.Steam;
 
 namespace RhiLinux.Core;
 
@@ -21,16 +22,21 @@ public sealed class InstallPlan
     public List<string> Notes { get; } = new();
 
     public bool CanInstall => Problem == null;
-    public string LaunchOption => ProtonLaunch.HdrLaunchOption(new[] { Info.ReShadeDll });
+    public LaunchSetup Launch => GameActions.LaunchSetupFor(Info.Game, Info.ReShadeDll);
+    public string LaunchOption => Launch.Value;
 }
+
+/// <summary>How to make the game load ReShade: what to set, the value to copy, and where it goes.</summary>
+public sealed record LaunchSetup(string Title, string Value, string Help);
 
 public sealed class ActionResult
 {
     public bool Ok { get; set; } = true;
     public string? Error { get; set; }
     public List<string> Lines { get; } = new();
-    /// <summary>Launch option to set in Steam after an install.</summary>
-    public string? LaunchOption { get; set; }
+    /// <summary>What to set after an install (Steam launch option, or Lutris DLL override).</summary>
+    public LaunchSetup? Launch { get; set; }
+    public string? LaunchOption => Launch?.Value;
 
     public static ActionResult Failed(string error) => new() { Ok = false, Error = error };
 }
@@ -57,6 +63,127 @@ public sealed class GameActions
         if (mod.DiscordUrl != null) return $"{mod.Name} (Discord)";
         return $"{mod.Name} (no download)";
     }
+
+    /// <summary>The launch setup for a game, by where it comes from.</summary>
+    public static LaunchSetup LaunchSetupFor(LibraryGame game, string reShadeDll)
+    {
+        if (game.Launcher != null) return LauncherSetup(game, reShadeDll);
+        var setup = BaseSetup(game, reShadeDll);
+        return game.Source != GameSource.Lutris && ProtonLaunch.LoadsWithoutOverride(reShadeDll)
+            ? setup with { Help = setup.Help + " Proton also loads ReShade without this while " + reShadeDll +
+                                  " is in the game folder, so to turn it off, remove it with RHI." }
+            : setup;
+    }
+
+    private static LaunchSetup BaseSetup(LibraryGame game, string reShadeDll)
+    {
+        var dlls = new[] { reShadeDll };
+        return game.Source switch
+        {
+            GameSource.Lutris => new LaunchSetup(
+                "Lutris DLL override",
+                ProtonLaunch.DllOverrides(dlls).Replace(";", "  "),
+                $"In Lutris: right-click the game > Configure > Runner options > DLL overrides, add " +
+                $"{ProtonLaunch.OverrideKey(reShadeDll)} with the value n,b. For HDR on a GE-Proton / UMU runner, also add " +
+                "PROTON_ENABLE_WAYLAND=1 and PROTON_ENABLE_HDR=1 under System options > Environment variables."),
+            GameSource.SteamShortcut => new LaunchSetup(
+                "Steam launch option",
+                ProtonLaunch.HdrLaunchOption(dlls),
+                "Paste it into the shortcut's Properties > Launch Options in Steam, after anything already there. " +
+                "Turn HDR on for the monitor in KDE and in the game, then press Home in game for the ReShade menu."),
+            _ => new LaunchSetup(
+                "Steam launch option",
+                ProtonLaunch.HdrLaunchOption(dlls),
+                "Paste it into the game's Properties > General > Launch Options in Steam. Turn HDR on for the monitor " +
+                "in KDE and in the game, then press Home in game for the ReShade menu."),
+        };
+    }
+
+    /// <summary>
+    /// A game started from a launcher (Battle.net, Rockstar…): the override goes on the launcher's entry, and the
+    /// launcher passes it on to every game it starts. Games without ReShade's DLL in their folder aren't affected.
+    /// </summary>
+    private static LaunchSetup LauncherSetup(LibraryGame game, string reShadeDll)
+    {
+        var dlls = new[] { reShadeDll };
+        const string shared = " It applies to every game started from the launcher; games without ReShade in their " +
+                              "folder aren't affected. Restart the launcher after changing it.";
+        return game.Source == GameSource.Lutris
+            ? new LaunchSetup(
+                $"Lutris DLL override (on {game.Launcher})",
+                ProtonLaunch.DllOverrides(dlls).Replace(";", "  "),
+                $"This game starts from {game.Launcher}, so set it there. In Lutris: right-click {game.Launcher} > " +
+                $"Configure > Runner options > DLL overrides, add {ProtonLaunch.OverrideKey(reShadeDll)} with the value n,b. " +
+                "For HDR on a GE-Proton / UMU runner, also add PROTON_ENABLE_WAYLAND=1 and PROTON_ENABLE_HDR=1 under " +
+                "System options > Environment variables." + shared)
+            : new LaunchSetup(
+                $"Steam launch option (on {game.Launcher})",
+                ProtonLaunch.HdrLaunchOption(dlls),
+                $"This game starts from {game.Launcher}, so paste it into the {game.Launcher} shortcut's Properties > " +
+                "Launch Options in Steam, after anything already there." + shared);
+    }
+
+    /// <summary>What to do about the launch option / DLL override once ReShade is gone.</summary>
+    public static string AfterUninstallNote(LibraryGame game) =>
+        (game.Source == GameSource.Lutris ? "The DLL override" : "The WINEDLLOVERRIDES launch option") +
+        " is harmless now (Wine falls back to its own DLL); remove it whenever you like.";
+
+    /// <summary>
+    /// For mods named "DX11 Only" and the like: a note when the game can also run another DirectX version, because
+    /// the mod doesn't load there. Null when the names don't say or the game only has that API.
+    /// </summary>
+    public static string? ApiOnlyNote(GameInfo info, GameMod? mod)
+    {
+        if (mod?.Name == null) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(mod.Name, @"\bDX\s?(9|10|11|12)[\s-]*only\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        var needed = m.Groups[1].Value switch
+        {
+            "9" => GraphicsApiType.DirectX9,
+            "10" => GraphicsApiType.DirectX10,
+            "11" => GraphicsApiType.DirectX11,
+            _ => GraphicsApiType.DirectX12,
+        };
+        var others = info.Apis.Where(a => a != needed && a is GraphicsApiType.DirectX9 or GraphicsApiType.DirectX10
+                                                         or GraphicsApiType.DirectX11 or GraphicsApiType.DirectX12
+                                                         or GraphicsApiType.Vulkan).ToList();
+        if (others.Count == 0) return null;
+        var dx = $"DirectX {m.Groups[1].Value}";
+        return $"This mod only works with {dx}, and the game can also run {string.Join(" / ", others.Select(Label))}. " +
+               $"Set the game's renderer to {dx} in its options before playing, or RenoDX won't load.";
+
+        static string Label(GraphicsApiType a) => a switch
+        {
+            GraphicsApiType.DirectX9 => "DirectX 9",
+            GraphicsApiType.DirectX10 => "DirectX 10",
+            GraphicsApiType.DirectX11 => "DirectX 11",
+            GraphicsApiType.DirectX12 => "DirectX 12",
+            _ => "Vulkan",
+        };
+    }
+
+    /// <summary>A warning about how Steam runs the game, or null when it's fine for HDR.</summary>
+    public static string? ProtonWarning(LibraryGame game, CompatTool? tool)
+    {
+        if (game.Source == GameSource.Lutris) return null;
+        if (game.Source == GameSource.SteamShortcut && (tool == null || !tool.IsGameSetting))
+            return (game.Launcher != null ? $"The {game.Launcher} shortcut" : "This shortcut") +
+                   " has no Proton set, so Steam would start the .exe directly and it won't run. In Steam: " +
+                   "the shortcut's Properties > Compatibility > Force a specific tool, then pick GE-Proton or Proton-CachyOS.";
+        if (tool?.NeedsHdrWarning == true)
+            return $"This game runs with {tool.Describe}. With Valve's Proton builds games often say \"hardware does not " +
+                   "support HDR\". Pick GE-Proton or Proton-CachyOS under its Properties > Compatibility in Steam.";
+        return null;
+    }
+
+    /// <summary>Badge text for how the game runs: the Proton build, or the Lutris Wine build.</summary>
+    public static string RunnerLabel(LibraryGame game, CompatTool? tool) => game.Source switch
+    {
+        GameSource.Lutris => game.WineVersion != null ? $"Lutris · {game.WineVersion}" : "Lutris · default Wine",
+        GameSource.SteamShortcut when tool == null || !tool.IsGameSetting => "No Proton set",
+        _ => tool?.Label ?? "Proton unknown",
+    };
 
     public InstalledState Installed(GameInfo info) => new(
         ReShadeDeployer.FindRecord(info.InstallPath),
@@ -109,6 +236,7 @@ public sealed class GameActions
         }
 
         var plan = new InstallPlan { Info = info, Kind = kind, Mod = mod, Luma = luma };
+        if (ApiOnlyNote(info, mod) is { } apiNote) plan.Notes.Add(apiNote);
         AddInstallWarnings(plan, kind == InstallKind.Luma ? "luma" : "renodx");
         return plan;
     }
@@ -160,7 +288,7 @@ public sealed class GameActions
                 result.Lines.Add("Removed Luma (RenoDX and Luma don't run together in this game).");
             }
             var old = _ctx.Mods.FindRecord(game.Name, info.InstallPath);
-            var record = await _ctx.Mods.InstallAsync(plan.Mod, info.InstallPath, progress, game.Name, "Steam").ConfigureAwait(false);
+            var record = await _ctx.Mods.InstallAsync(plan.Mod, info.InstallPath, progress, game.Name, game.StoreName).ConfigureAwait(false);
             if (old != null)
             {
                 record.EngineIniHdr = old.EngineIniHdr;
@@ -178,12 +306,12 @@ public sealed class GameActions
                 _ctx.Mods.Uninstall(existingRdx);
                 result.Lines.Add("Removed RenoDX (RenoDX and Luma don't run together in this game).");
             }
-            var record = await _ctx.Luma.InstallAsync(plan.Luma, info.InstallPath, gameName: game.Name, progress: progress, store: "Steam")
+            var record = await _ctx.Luma.InstallAsync(plan.Luma, info.InstallPath, gameName: game.Name, progress: progress, store: game.StoreName)
                 .ConfigureAwait(false);
             result.Lines.Add($"Installed Luma ({record.InstalledFiles.Count} files, build {record.InstalledBuildNumber})");
         }
 
-        result.LaunchOption = ProtonLaunch.HdrLaunchOption(new[] { rs.DllName });
+        result.Launch = LaunchSetupFor(game, rs.DllName);
         return result;
     }
 
@@ -214,7 +342,7 @@ public sealed class GameActions
         }
 
         if (!state.Any) result.Lines.Add($"Nothing installed by RHI in {info.InstallPath}.");
-        else result.Lines.Add("Remove the WINEDLLOVERRIDES part from the game's Steam launch options.");
+        else if (state.ReShade != null) result.Lines.Add(AfterUninstallNote(info.Game));
         return result;
     }
 

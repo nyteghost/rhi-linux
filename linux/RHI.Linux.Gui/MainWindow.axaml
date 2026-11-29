@@ -30,6 +30,7 @@
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding ListStatus}" Classes="muted" FontSize="12"
+                         MaxWidth="140" TextTrimming="CharacterEllipsis"
                          Margin="8,0,0,0" VerticalAlignment="Center" />
             </Grid>
           </DataTemplate>
@@ -43,6 +44,7 @@
           <StackPanel Spacing="6">
             <TextBlock Text="{Binding SelectedGame.Name}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
             <WrapPanel>
+              <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.SourceLabel}" /></Border>
               <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.EngineLabel}" /></Border>
               <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.ApiLabel}" /></Border>
               <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.BitLabel}" /></Border>
@@ -76,7 +78,7 @@
             <Button Margin="0,0,8,8" Content="{Binding SelectedGame.InstallLumaLabel}"
                     IsVisible="{Binding SelectedGame.CanInstallLuma}" IsEnabled="{Binding IsIdle}"
                     Command="{Binding InstallLumaCommand}" />
-            <Button Margin="0,0,8,8" Content="Install ReShade only"
+            <Button Margin="0,0,8,8" Content="{Binding SelectedGame.InstallReShadeLabel}"
                     IsVisible="{Binding SelectedGame.CanInstallReShade}" IsEnabled="{Binding IsIdle}"
                     Command="{Binding InstallReShadeOnlyCommand}" />
             <Button Margin="0,0,8,8" Content="Remove"
@@ -92,15 +94,14 @@
 
           <!-- Launch option -->
           <StackPanel Spacing="6">
-            <TextBlock Text="Steam launch option" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding SelectedGame.LaunchHeader}" FontWeight="SemiBold" />
             <Grid ColumnDefinitions="*,Auto">
               <TextBox Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" FontFamily="monospace"
                        Text="{Binding SelectedGame.LaunchOption, Mode=OneWay}" />
               <Button Grid.Column="1" Margin="8,0,0,0" Content="Copy" VerticalAlignment="Top"
                       Click="CopyLaunchOption_Click" />
             </Grid>
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Paste it into the game's Properties > General > Launch Options in Steam. Turn HDR on for the monitor in KDE and in the game, then press Home in game for the ReShade menu." />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding SelectedGame.LaunchHelp}" />
           </StackPanel>
 
           <!-- Paths -->
