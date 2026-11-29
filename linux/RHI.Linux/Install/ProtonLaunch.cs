@@ -35,7 +35,14 @@ public static class ProtonLaunch
     public static string DllOverrides(IEnumerable<string> dllNames) =>
         string.Join(';', dllNames.Select(OverrideKey).Distinct().OrderBy(k => k, StringComparer.Ordinal).Select(k => $"{k}=n,b"));
 
-    /// <summary>The full Steam launch option, e.g. WINEDLLOVERRIDES="dxgi=n,b" %command%</summary>
+    /// <summary>The DLL override alone, e.g. WINEDLLOVERRIDES="dxgi=n,b" %command%</summary>
     public static string LaunchOption(IEnumerable<string> dllNames) =>
         $"WINEDLLOVERRIDES=\"{DllOverrides(dllNames)}\" %command%";
+
+    /// <summary>
+    /// The launch option rhi prints: Wayland + HDR for Proton, then the DLL override. Always spelled out,
+    /// because variables set in a shell config usually don't reach a Steam started from the desktop.
+    /// </summary>
+    public static string HdrLaunchOption(IEnumerable<string> dllNames) =>
+        $"PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 {LaunchOption(dllNames)}";
 }

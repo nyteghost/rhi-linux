@@ -14,7 +14,7 @@ brings their fixes along. The Windows-only parts they depend on are small shims 
 Needs the .NET SDK 8 or newer (it runs on a newer runtime too: `RollForward=Major`).
 
 ```fish
-sudo pacman -S --needed dotnet-sdk 7zip     # CachyOS / Arch (7zip only needed for .7z Luma archives)
+sudo pacman -S --needed dotnet-sdk-8.0 7zip # CachyOS / Arch (7zip only needed for .7z Luma archives)
 cd ~/Projects/rhi-linux
 dotnet test linux/RHI.Linux.Tests/RHI.Linux.Tests.csproj
 dotnet publish linux/RHI.Linux/RHI.Linux.csproj -c Release -o ~/.local/share/rhi-linux
@@ -41,11 +41,17 @@ rhi update                    # newer ReShade / RenoDX addons / Luma builds for 
 After an install, add the printed launch option in Steam (game › Properties › Launch Options), e.g.
 
 ```
-WINEDLLOVERRIDES="dxgi=n,b" %command%
+PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 WINEDLLOVERRIDES="dxgi=n,b" %command%
 ```
 
-so Proton loads ReShade from the game folder instead of its own builtin DLL. With `PROTON_ENABLE_WAYLAND=1`
-and `PROTON_ENABLE_HDR=1` in Steam's environment, turn HDR on in the game; ReShade's menu is on Home.
+The override makes Proton load ReShade from the game folder instead of its own builtin DLL; the two
+`PROTON_` variables let the game see HDR (they're spelled out because variables set in a shell config
+usually don't reach Steam). Then turn HDR on for the monitor in KDE and in the game; ReShade's menu is on Home.
+
+**HDR needs GE-Proton or Proton-CachyOS.** With Valve's builds (Proton Experimental, the default) games
+typically say "hardware does not support HDR". `rhi info` / `rhi install` read the game's Proton from
+Steam's `config/config.vdf` and warn about this. Steam saves that file when it closes, so a just-made
+change may not show yet.
 
 ## What it does per game
 

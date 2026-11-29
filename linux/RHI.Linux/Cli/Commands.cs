@@ -183,7 +183,11 @@ public static class Commands
             Console.WriteLine($"  Luma:       {(luma == null ? "none" : $"{luma.Name} by {luma.Author}")}");
         }
         PrintInstalled(ctx, info);
-        Console.WriteLine($"  Launch:     {ProtonLaunch.LaunchOption(new[] { info.ReShadeDll })}");
+        var tool = CompatToolFor(game);
+        if (tool != null)
+            Console.WriteLine($"  Proton:     {tool.Describe}");
+        Console.WriteLine($"  Launch:     {ProtonLaunch.HdrLaunchOption(new[] { info.ReShadeDll })}");
+        if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
         return 0;
     }
 
@@ -256,7 +260,9 @@ public static class Commands
         if (o.DryRun)
         {
             Console.WriteLine("\nDry run: nothing was changed.");
-            Console.WriteLine($"Launch option would be:  {ProtonLaunch.LaunchOption(new[] { info.ReShadeDll })}");
+            Console.WriteLine($"Launch option would be:  {ProtonLaunch.HdrLaunchOption(new[] { info.ReShadeDll })}");
+            var dryTool = CompatToolFor(game);
+            if (dryTool?.NeedsHdrWarning == true) PrintProtonWarning(dryTool);
             return 0;
         }
 
@@ -311,7 +317,7 @@ public static class Commands
             Console.WriteLine($"Installed Luma ({record.InstalledFiles.Count} files, build {record.InstalledBuildNumber})");
         }
 
-        PrintLaunchOption(rs.DllName);
+        PrintLaunchOption(rs.DllName, CompatToolFor(game));
         return 0;
     }
 
@@ -324,18 +330,27 @@ public static class Commands
                 Console.WriteLine($"  Note:       {text}");
     }
 
-    private static void PrintLaunchOption(string dllName)
+    private static void PrintLaunchOption(string dllName, CompatTool? tool)
     {
-        var option = ProtonLaunch.LaunchOption(new[] { dllName });
         Console.WriteLine();
         Console.WriteLine("Set this as the game's Steam launch option (Properties > General > Launch Options):");
-        Console.WriteLine($"  {option}");
-        bool hdr = Environment.GetEnvironmentVariable("PROTON_ENABLE_HDR") == "1";
-        bool wayland = Environment.GetEnvironmentVariable("PROTON_ENABLE_WAYLAND") == "1";
-        if (!hdr || !wayland)
-            Console.WriteLine($"  (HDR: if Steam doesn't get PROTON_ENABLE_HDR/PROTON_ENABLE_WAYLAND from your session, use: " +
-                              $"PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 {option})");
-        Console.WriteLine("Turn HDR on in the game, then press Home in game for the ReShade menu (RenoDX settings are in its Add-ons tab).");
+        Console.WriteLine($"  {ProtonLaunch.HdrLaunchOption(new[] { dllName })}");
+        if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
+        else if (tool != null) Console.WriteLine($"Proton: {tool.Describe}");
+        Console.WriteLine("Turn HDR on for the monitor in KDE's display settings and in the game, then press Home in game for the");
+        Console.WriteLine("ReShade menu (RenoDX's settings are in its RenoDX tab).");
+    }
+
+    internal static CompatTool? CompatToolFor(SteamGame game) =>
+        SteamCompat.ForApp(GameDetectionService.LinuxSteamScanner!.SteamRoots, game.AppId);
+
+    private static void PrintProtonWarning(CompatTool tool)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"Warning: this game runs with {tool.Describe}.");
+        Console.WriteLine("  With Valve's Proton builds games often report \"hardware does not support HDR\". Pick GE-Proton or");
+        Console.WriteLine("  Proton-CachyOS under the game's Properties > Compatibility (install GE-Proton with ProtonUp-Qt).");
+        Console.WriteLine("  Steam saves this setting when it closes, so a change you just made may not show here yet.");
     }
 
     // ── uninstall ──────────────────────────────────────────────────────────────
