@@ -18,7 +18,13 @@ public partial class MainWindow : Window
         _vm.Log.CollectionChanged += (_, _) =>
             Dispatcher.UIThread.Post(() => LogScroll.ScrollToEnd(), DispatcherPriority.Background);
         Opened += OnOpened;
-        Closed += (_, _) => _vm.Dispose();
+        Closed += (_, _) =>
+        {
+            _vm.Dispose();
+            // Leave before Avalonia's shutdown: closing its D-Bus connection afterwards posts to the stopped
+            // UI thread, which throws TaskCanceledException on a thread-pool thread and crashes the exit.
+            Environment.Exit(0);
+        };
     }
 
     private async void OnOpened(object? sender, EventArgs e)
