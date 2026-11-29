@@ -48,3 +48,7 @@ research_notes/
 
 # Visual Studio per-user files
 *.user
+
+# RHI for Linux build output
+linux/**/bin/
+linux/**/obj/
