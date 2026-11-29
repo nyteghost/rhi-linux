@@ -3,6 +3,7 @@
 using System.Text.Json;
 using RenoDXCommander.Models;
 using RenoDXCommander.Services;
+using RhiLinux.Core;
 using RhiLinux.Install;
 using RhiLinux.Steam;
 
@@ -67,7 +68,7 @@ public static class Commands
             return 0;
         }
 
-        var libs = GameDetectionService.LinuxSteamScanner!.FindLibraries();
+        var libs = ctx.Scanner.FindLibraries();
         Console.WriteLine($"Steam libraries: {string.Join(", ", libs)}");
         Console.WriteLine($"Mods: {ctx.AllMods.Count} from {ctx.ModSource}{(o.Luma ? $", {ctx.LumaMods.Count} Luma" : "")}");
         Console.WriteLine();
@@ -145,15 +146,7 @@ public static class Commands
         };
     }
 
-    internal static string DescribeMod(GameMod mod)
-    {
-        if (mod.IsGenericUnreal) return "Generic UE";
-        if (mod.IsGenericUnity) return "Generic Unity";
-        if (mod.SnapshotUrl != null) return mod.Name;
-        if (mod.NexusUrl != null) return $"{mod.Name} (Nexus)";
-        if (mod.DiscordUrl != null) return $"{mod.Name} (Discord)";
-        return $"{mod.Name} (no download)";
-    }
+    internal static string DescribeMod(GameMod mod) => GameActions.DescribeMod(mod);
 
     // ── info ───────────────────────────────────────────────────────────────────
 
@@ -183,7 +176,7 @@ public static class Commands
             Console.WriteLine($"  Luma:       {(luma == null ? "none" : $"{luma.Name} by {luma.Author}")}");
         }
         PrintInstalled(ctx, info);
-        var tool = CompatToolFor(game);
+        var tool = ctx.CompatToolFor(game);
         if (tool != null)
             Console.WriteLine($"  Proton:     {tool.Describe}");
         Console.WriteLine($"  Launch:     {ProtonLaunch.HdrLaunchOption(new[] { info.ReShadeDll })}");
@@ -206,9 +199,10 @@ public static class Commands
 
     public static async Task<int> InstallAsync(RhiContext ctx, CliOptions o)
     {
+        var kind = o.Luma ? InstallKind.Luma : o.ReShadeOnly ? InstallKind.ReShadeOnly : InstallKind.RenoDx;
         await ctx.LoadManifestAsync();
-        if (!o.ReShadeOnly && !o.Luma) await ctx.LoadModsAsync(o.UseWiki);
-        if (o.Luma) await ctx.LoadLumaAsync();
+        if (kind == InstallKind.RenoDx) await ctx.LoadModsAsync(o.UseWiki);
+        if (kind == InstallKind.Luma) await ctx.LoadLumaAsync();
 
         var game = ResolveOrExplain(ctx, o);
         if (game == null) return 2;
@@ -217,132 +211,42 @@ public static class Commands
         Console.WriteLine($"{game.Name}: {info.EngineLabel}, {info.ApiLabel}, {(info.Is32Bit ? "32" : "64")}-bit");
         Console.WriteLine($"  Exe folder: {info.InstallPath}");
 
-        if (!info.HasWindowsExe)
-            return Fail("No Windows .exe found. This looks like a native Linux build; ReShade/RenoDX need the Proton version " +
-                        "(Properties > Compatibility > force Proton, let it download, then run install again).");
-        if (ProtonLaunch.IsVulkanOnly(info.Apis) && !o.Force)
-            return Fail("This game renders with Vulkan. ReShade has to be loaded as a Vulkan layer there, which RHI for Linux " +
-                        "doesn't do yet. Use --api dx11 / dx12 if the game also has a DirectX mode you play in.");
+        var actions = new GameActions(ctx);
+        var plan = actions.Plan(info, kind, o.Force);
+        if (!plan.CanInstall) return Fail(plan.Problem!);
 
-        // What gets installed
-        GameMod? mod = null;
-        LumaMod? luma = null;
-        if (o.Luma)
-        {
-            luma = ctx.MatchLuma(info);
-            if (luma == null) return Fail("No Luma mod found for this game (try 'rhi info <game> --luma').");
-            if (luma.DownloadUrl == null)
-                return Fail($"Luma for {luma.Name} has no direct download{(luma.NexusUrl != null ? $" (Nexus: {luma.NexusUrl})" : "")}.");
-            if (luma.RequiresDgVoodoo)
-                return Fail($"Luma for {luma.Name} needs dgVoodoo2, which RHI for Linux doesn't install yet.");
-        }
-        else if (!o.ReShadeOnly)
-        {
-            mod = ctx.MatchRenoDx(info);
-            if (mod == null)
-                return Fail("No RenoDX mod for this game. Use --reshade-only for ReShade alone, or --luma to look for a Luma mod.");
-            if (mod.SnapshotUrl == null)
-            {
-                var where = mod.NexusUrl ?? mod.DiscordUrl ?? mod.NameUrl;
-                return Fail($"The RenoDX mod for {mod.Name} isn't a direct download{(where != null ? $": {where}" : "")}. " +
-                            $"Download it, put the .addon64/.addon32 in {info.InstallPath}, then run 'rhi install \"{game.Name}\" --reshade-only'.");
-            }
-            mod = RhiContext.ForBitness(mod, info.Is32Bit);
-            if (info.Is32Bit && mod.SnapshotUrl!.EndsWith(".addon64", StringComparison.OrdinalIgnoreCase))
-                return Fail($"{mod.Name} only has a 64-bit addon, and this game's exe is 32-bit.");
-            Console.WriteLine($"  RenoDX:     {DescribeMod(mod)} ({Path.GetFileName(mod.SnapshotUrl)})");
-        }
-
-        if (luma != null) Console.WriteLine($"  Luma:       {luma.Name} by {luma.Author}");
+        if (plan.Mod != null) Console.WriteLine($"  RenoDX:     {DescribeMod(plan.Mod)} ({Path.GetFileName(plan.Mod.SnapshotUrl)})");
+        if (plan.Luma != null) Console.WriteLine($"  Luma:       {plan.Luma.Name} by {plan.Luma.Author}");
         Console.WriteLine($"  ReShade:    {(info.Is32Bit ? "ReShade32" : "ReShade64")} → {info.ReShadeDll}");
-        PrintInstallWarnings(ctx, game.Name, luma != null ? "luma" : "renodx");
+        foreach (var note in plan.Notes) Console.WriteLine($"  Note:       {note}");
 
+        var tool = ctx.CompatToolFor(game);
         if (o.DryRun)
         {
             Console.WriteLine("\nDry run: nothing was changed.");
-            Console.WriteLine($"Launch option would be:  {ProtonLaunch.HdrLaunchOption(new[] { info.ReShadeDll })}");
-            var dryTool = CompatToolFor(game);
-            if (dryTool?.NeedsHdrWarning == true) PrintProtonWarning(dryTool);
+            Console.WriteLine($"Launch option would be:  {plan.LaunchOption}");
+            if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
             return 0;
         }
 
-        var progress = new ConsoleProgress();
+        var result = await actions.InstallAsync(plan, o.Force, new ConsoleProgress());
+        foreach (var line in result.Lines) Console.WriteLine(line);
+        if (!result.Ok) return Fail(result.Error!);
 
-        // 1. ReShade staged
-        if (!ReShadeDeployer.IsStaged(info.Is32Bit))
-        {
-            Console.WriteLine("Downloading ReShade (add-on build) from reshade.me...");
-            await ctx.ReShade.EnsureLatestAsync(progress);
-            if (!ReShadeDeployer.IsStaged(info.Is32Bit))
-                return Fail("Couldn't download ReShade. See the log: " + CrashReporter.LogPath);
-        }
-
-        // 2. ReShade into the game folder
-        ReShadeRecord rs;
-        try { rs = ReShadeDeployer.Deploy(game.Name, game.AppId, info.InstallPath, info.ReShadeDll, info.Is32Bit, o.Force); }
-        catch (ForeignDllException ex) { return Fail(ex.Message); }
-        Console.WriteLine($"Installed ReShade {rs.Version} as {rs.DllName}{(rs.CreatedIni ? " (+ ReShade.ini)" : "")}");
-
-        bool compat = ctx.Manifest?.LumaRenodxCompat?.Contains(game.Name, StringComparer.OrdinalIgnoreCase) == true;
-
-        // 3. RenoDX or Luma
-        if (mod != null)
-        {
-            var existingLuma = LumaService.GetRecordByPath(info.InstallPath);
-            if (existingLuma != null && !compat)
-            {
-                ctx.Luma.Uninstall(existingLuma);
-                Console.WriteLine("Removed Luma (RenoDX and Luma don't run together in this game).");
-            }
-            var old = ctx.Mods.FindRecord(game.Name, info.InstallPath);
-            var record = await ctx.Mods.InstallAsync(mod, info.InstallPath, progress, game.Name, "Steam");
-            if (old != null)
-            {
-                record.EngineIniHdr = old.EngineIniHdr;
-                record.EngineIniLut = old.EngineIniLut;
-                ctx.Mods.SaveRecordPublic(record);
-            }
-            var ver = AuxInstallService.ReadInstalledVersion(ModInstallService.GetAddonDeployPath(info.InstallPath), record.AddonFileName);
-            Console.WriteLine($"Installed RenoDX {record.AddonFileName}{(ver != null ? $" {ver}" : "")}");
-        }
-        else if (luma != null)
-        {
-            var existingRdx = ctx.Mods.FindRecord(game.Name, info.InstallPath);
-            if (existingRdx != null && !compat)
-            {
-                ctx.Mods.Uninstall(existingRdx);
-                Console.WriteLine("Removed RenoDX (RenoDX and Luma don't run together in this game).");
-            }
-            var record = await ctx.Luma.InstallAsync(luma, info.InstallPath, gameName: game.Name, progress: progress, store: "Steam");
-            Console.WriteLine($"Installed Luma ({record.InstalledFiles.Count} files, build {record.InstalledBuildNumber})");
-        }
-
-        PrintLaunchOption(rs.DllName, CompatToolFor(game));
+        PrintLaunchOption(result.LaunchOption ?? plan.LaunchOption, tool);
         return 0;
     }
 
-    private static void PrintInstallWarnings(RhiContext ctx, string gameName, string component)
-    {
-        if (ctx.Manifest?.InstallWarnings == null) return;
-        if (!ctx.Manifest.InstallWarnings.TryGetValue(gameName, out var perComponent)) return;
-        foreach (var (key, text) in perComponent)
-            if (key.Equals(component, StringComparison.OrdinalIgnoreCase) || key.Equals("all", StringComparison.OrdinalIgnoreCase))
-                Console.WriteLine($"  Note:       {text}");
-    }
-
-    private static void PrintLaunchOption(string dllName, CompatTool? tool)
+    private static void PrintLaunchOption(string launchOption, CompatTool? tool)
     {
         Console.WriteLine();
         Console.WriteLine("Set this as the game's Steam launch option (Properties > General > Launch Options):");
-        Console.WriteLine($"  {ProtonLaunch.HdrLaunchOption(new[] { dllName })}");
+        Console.WriteLine($"  {launchOption}");
         if (tool?.NeedsHdrWarning == true) PrintProtonWarning(tool);
         else if (tool != null) Console.WriteLine($"Proton: {tool.Describe}");
         Console.WriteLine("Turn HDR on for the monitor in KDE's display settings and in the game, then press Home in game for the");
         Console.WriteLine("ReShade menu (RenoDX's settings are in its RenoDX tab).");
     }
-
-    internal static CompatTool? CompatToolFor(SteamGame game) =>
-        SteamCompat.ForApp(GameDetectionService.LinuxSteamScanner!.SteamRoots, game.AppId);
 
     private static void PrintProtonWarning(CompatTool tool)
     {
@@ -362,24 +266,10 @@ public static class Commands
         if (game == null) return 2;
         var info = ctx.Analyze(game, o.Api);
 
-        bool any = false;
-        var rdx = ctx.Mods.FindRecord(game.Name, info.InstallPath);
-        if (rdx != null) { ctx.Mods.Uninstall(rdx); Console.WriteLine($"Removed RenoDX {rdx.AddonFileName}"); any = true; }
-
-        var luma = LumaService.GetRecordByPath(info.InstallPath);
-        if (luma != null) { ctx.Luma.Uninstall(luma); Console.WriteLine("Removed Luma"); any = true; }
-
-        var rs = ReShadeDeployer.FindRecord(info.InstallPath);
-        if (rs != null)
-        {
-            ReShadeDeployer.Remove(rs, o.Purge);
-            Console.WriteLine($"Removed ReShade ({rs.DllName}){(o.Purge && rs.CreatedIni ? " and ReShade.ini" : "")}");
-            if (!o.Purge && rs.CreatedIni) Console.WriteLine("  ReShade.ini kept (your ReShade settings). --purge removes it.");
-            any = true;
-        }
-
-        if (!any) { Console.WriteLine($"Nothing installed by RHI in {info.InstallPath}."); return 0; }
-        Console.WriteLine("Remove the WINEDLLOVERRIDES part from the game's Steam launch options.");
+        var result = new GameActions(ctx).Uninstall(info, o.Purge);
+        foreach (var line in result.Lines) Console.WriteLine(line);
+        if (!o.Purge && result.Lines.Any(l => l.StartsWith("ReShade.ini kept", StringComparison.Ordinal)))
+            Console.WriteLine("  --purge removes it.");
         return 0;
     }
 
@@ -388,80 +278,9 @@ public static class Commands
     public static async Task<int> UpdateAsync(RhiContext ctx, CliOptions o)
     {
         await ctx.LoadManifestAsync(); // generic Unity addon links can come from the manifest
-        var progress = new ConsoleProgress();
-        int problems = 0;
-
-        // ReShade
-        var staged = ReShadeUpdateService.GetStagedVersion();
-        if (o.CheckOnly)
-        {
-            var latest = await ctx.ReShade.CheckLatestVersionAsync();
-            Console.WriteLine(latest == null ? "ReShade: couldn't reach reshade.me"
-                : latest.Value.version == staged ? $"ReShade: {staged} is current"
-                : $"ReShade: {latest.Value.version} available (staged: {staged ?? "none"})");
-        }
-        else
-        {
-            bool updated = await ctx.ReShade.EnsureLatestAsync(progress);
-            var now = ReShadeUpdateService.GetStagedVersion();
-            Console.WriteLine(updated ? $"ReShade: staged {now}" : $"ReShade: {now ?? "not staged (reshade.me unreachable?)"}");
-            if (updated)
-            {
-                foreach (var (r, error) in ReShadeDeployer.RedeployAll())
-                {
-                    Console.WriteLine(error == null ? $"  {r.GameName}: ReShade {r.Version}" : $"  {r.GameName}: {error}");
-                    if (error != null) problems++;
-                }
-            }
-        }
-
-        // RenoDX
-        foreach (var r in ctx.Mods.LoadAll())
-        {
-            if (!Directory.Exists(r.InstallPath)) continue;
-            if (r.SnapshotUrl == null) { Console.WriteLine($"RenoDX {r.GameName}: installed by hand, not checked"); continue; }
-            bool has;
-            try { has = await ctx.Mods.CheckForUpdateAsync(r); }
-            catch (HttpRequestException ex) { Console.WriteLine($"RenoDX {r.GameName}: check failed ({ex.Message})"); problems++; continue; }
-            if (!has) { Console.WriteLine($"RenoDX {r.GameName}: up to date"); continue; }
-            if (o.CheckOnly) { Console.WriteLine($"RenoDX {r.GameName}: update available"); continue; }
-            try
-            {
-                var mod = new GameMod { Name = r.GameName, SnapshotUrl = r.SnapshotUrl };
-                var rec = await ctx.Mods.InstallAsync(mod, r.InstallPath, progress, r.GameName, r.Store);
-                rec.EngineIniHdr = r.EngineIniHdr;
-                rec.EngineIniLut = r.EngineIniLut;
-                ctx.Mods.SaveRecordPublic(rec);
-                Console.WriteLine($"RenoDX {r.GameName}: updated {rec.AddonFileName}");
-            }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                Console.WriteLine($"RenoDX {r.GameName}: update failed — {ex.Message}");
-                problems++;
-            }
-        }
-
-        // Luma
-        foreach (var r in LumaService.GetAllRecords())
-        {
-            if (!Directory.Exists(r.InstallPath)) continue;
-            bool has = await ctx.Luma.CheckForUpdateAsync(r);
-            if (!has) { Console.WriteLine($"Luma {r.GameName}: up to date (build {r.InstalledBuildNumber})"); continue; }
-            if (o.CheckOnly || r.DownloadUrl == null) { Console.WriteLine($"Luma {r.GameName}: update available"); continue; }
-            try
-            {
-                var mod = new LumaMod { Name = r.GameName, DownloadUrl = r.DownloadUrl };
-                var rec = await ctx.Luma.InstallAsync(mod, r.InstallPath, gameName: r.GameName, progress: progress, store: r.Store);
-                Console.WriteLine($"Luma {r.GameName}: updated to build {rec.InstalledBuildNumber}");
-            }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                Console.WriteLine($"Luma {r.GameName}: update failed — {ex.Message}");
-                problems++;
-            }
-        }
-
-        return problems == 0 ? 0 : 1;
+        var result = await new GameActions(ctx).UpdateAllAsync(o.CheckOnly, new ConsoleProgress());
+        foreach (var line in result.Lines) Console.WriteLine(line);
+        return result.Ok ? 0 : 1;
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────

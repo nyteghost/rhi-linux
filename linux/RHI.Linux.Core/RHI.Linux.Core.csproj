@@ -1,0 +1,93 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    RHI for Linux core: RHI's RenoDX / Luma / ReShade install logic, shared by the rhi CLI and the GUI.
+    The portable services are compiled straight from ../../RenoDXCommander (linked, not copied),
+    so fixes upstream flow in on the next merge. Windows-only pieces they lean on (CrashReporter,
+    AuxInstallService, ShaderPackService, settings paths, 7-Zip, DI host) are replaced by small
+    shims in Shims/.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RhiLinux.Core</RootNamespace>
+    <AssemblyName>RHI.Linux.Core</AssemblyName>
+    <Version>0.2.0</Version>
+    <IsPackable>false</IsPackable>
+    <!-- CA1416: the linked RHI code reads the Windows registry inside try/catch (it returns null here).
+         NU1902/NU1903: same as the main app. -->
+    <NoWarn>$(NoWarn);CA1416;NU1902;NU1903</NoWarn>
+    <RhiSrc>$(MSBuildThisFileDirectory)../../RenoDXCommander/</RhiSrc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RHI.Linux.Tests" />
+    <InternalsVisibleTo Include="rhi" />
+    <InternalsVisibleTo Include="rhi-gui" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.11.71" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+  </ItemGroup>
+
+  <!-- RHI's own ReShade.ini template, deployed into game folders that have none -->
+  <ItemGroup>
+    <None Include="$(RhiSrc)ReShade.ini" Link="ReShade.ini" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Portable RHI sources, compiled as-is -->
+  <ItemGroup>
+    <Compile Include="$(RhiSrc)Models/CustomGameCandidate.cs" Link="Rhi/Models/CustomGameCandidate.cs" />
+    <Compile Include="$(RhiSrc)Models/DetectedGame.cs" Link="Rhi/Models/DetectedGame.cs" />
+    <Compile Include="$(RhiSrc)Models/DllOverrideConstants.cs" Link="Rhi/Models/DllOverrideConstants.cs" />
+    <Compile Include="$(RhiSrc)Models/EngineType.cs" Link="Rhi/Models/EngineType.cs" />
+    <Compile Include="$(RhiSrc)Models/ForceExternalEntry.cs" Link="Rhi/Models/ForceExternalEntry.cs" />
+    <Compile Include="$(RhiSrc)Models/GameMod.cs" Link="Rhi/Models/GameMod.cs" />
+    <Compile Include="$(RhiSrc)Models/GameNoteEntry.cs" Link="Rhi/Models/GameNoteEntry.cs" />
+    <Compile Include="$(RhiSrc)Models/GraphicsApiType.cs" Link="Rhi/Models/GraphicsApiType.cs" />
+    <Compile Include="$(RhiSrc)Models/InstalledModRecord.cs" Link="Rhi/Models/InstalledModRecord.cs" />
+    <Compile Include="$(RhiSrc)Models/LumaInstalledRecord.cs" Link="Rhi/Models/LumaInstalledRecord.cs" />
+    <Compile Include="$(RhiSrc)Models/LumaMod.cs" Link="Rhi/Models/LumaMod.cs" />
+    <Compile Include="$(RhiSrc)Models/ManifestDllNames.cs" Link="Rhi/Models/ManifestDllNames.cs" />
+    <Compile Include="$(RhiSrc)Models/RemoteManifest.cs" Link="Rhi/Models/RemoteManifest.cs" />
+    <Compile Include="$(RhiSrc)Models/RenoDXDbSourceEntry.cs" Link="Rhi/Models/RenoDXDbSourceEntry.cs" />
+    <Compile Include="$(RhiSrc)Models/RenoDXDbUnityEntry.cs" Link="Rhi/Models/RenoDXDbUnityEntry.cs" />
+    <Compile Include="$(RhiSrc)Models/RenoDXDbUnrealEntry.cs" Link="Rhi/Models/RenoDXDbUnrealEntry.cs" />
+    <Compile Include="$(RhiSrc)Models/UpdateLogEntry.cs" Link="Rhi/Models/UpdateLogEntry.cs" />
+    <Compile Include="$(RhiSrc)Services/AddonFileNames.cs" Link="Rhi/Services/AddonFileNames.cs" />
+    <Compile Include="$(RhiSrc)Services/CustomGameExeScorer.cs" Link="Rhi/Services/CustomGameExeScorer.cs" />
+    <Compile Include="$(RhiSrc)Services/DownloadPaths.cs" Link="Rhi/Services/DownloadPaths.cs" />
+    <Compile Include="$(RhiSrc)Services/FileHelper.cs" Link="Rhi/Services/FileHelper.cs" />
+    <Compile Include="$(RhiSrc)Services/GameDetectionService.cs" Link="Rhi/Services/GameDetectionService.cs" />
+    <Compile Include="$(RhiSrc)Services/GitHubETagCache.cs" Link="Rhi/Services/GitHubETagCache.cs" />
+    <Compile Include="$(RhiSrc)Services/GitHubTokenHandler.cs" Link="Rhi/Services/GitHubTokenHandler.cs" />
+    <Compile Include="$(RhiSrc)Services/GraphicsApiDetector.cs" Link="Rhi/Services/GraphicsApiDetector.cs" />
+    <Compile Include="$(RhiSrc)Services/IGameDetectionService.cs" Link="Rhi/Services/IGameDetectionService.cs" />
+    <Compile Include="$(RhiSrc)Services/ILumaService.cs" Link="Rhi/Services/ILumaService.cs" />
+    <Compile Include="$(RhiSrc)Services/IManifestService.cs" Link="Rhi/Services/IManifestService.cs" />
+    <Compile Include="$(RhiSrc)Services/IModInstallService.cs" Link="Rhi/Services/IModInstallService.cs" />
+    <Compile Include="$(RhiSrc)Services/IPeHeaderService.cs" Link="Rhi/Services/IPeHeaderService.cs" />
+    <Compile Include="$(RhiSrc)Services/IReShadeUpdateService.cs" Link="Rhi/Services/IReShadeUpdateService.cs" />
+    <Compile Include="$(RhiSrc)Services/IRenoDXDbService.cs" Link="Rhi/Services/IRenoDXDbService.cs" />
+    <Compile Include="$(RhiSrc)Services/ISevenZipExtractor.cs" Link="Rhi/Services/ISevenZipExtractor.cs" />
+    <Compile Include="$(RhiSrc)Services/IUpdateLogService.cs" Link="Rhi/Services/IUpdateLogService.cs" />
+    <Compile Include="$(RhiSrc)Services/IWikiService.cs" Link="Rhi/Services/IWikiService.cs" />
+    <Compile Include="$(RhiSrc)Services/LumaService.cs" Link="Rhi/Services/LumaService.cs" />
+    <Compile Include="$(RhiSrc)Services/ManifestService.cs" Link="Rhi/Services/ManifestService.cs" />
+    <Compile Include="$(RhiSrc)Services/ModInstallService.cs" Link="Rhi/Services/ModInstallService.cs" />
+    <Compile Include="$(RhiSrc)Services/PageFetch.cs" Link="Rhi/Services/PageFetch.cs" />
+    <Compile Include="$(RhiSrc)Services/PeHeaderService.cs" Link="Rhi/Services/PeHeaderService.cs" />
+    <Compile Include="$(RhiSrc)Services/ReShadeHomePage.cs" Link="Rhi/Services/ReShadeHomePage.cs" />
+    <Compile Include="$(RhiSrc)Services/ReShadeUpdateService.cs" Link="Rhi/Services/ReShadeUpdateService.cs" />
+    <Compile Include="$(RhiSrc)Services/RenoDXDbService.cs" Link="Rhi/Services/RenoDXDbService.cs" />
+    <Compile Include="$(RhiSrc)Services/RenoDxZipPackage.cs" Link="Rhi/Services/RenoDxZipPackage.cs" />
+    <Compile Include="$(RhiSrc)Services/SafeJsonFile.cs" Link="Rhi/Services/SafeJsonFile.cs" />
+    <Compile Include="$(RhiSrc)Services/StaleRecords.cs" Link="Rhi/Services/StaleRecords.cs" />
+    <Compile Include="$(RhiSrc)Services/WikiService.cs" Link="Rhi/Services/WikiService.cs" />
+  </ItemGroup>
+
+</Project>

@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../RHI.Linux.Core/RHI.Linux.Core.csproj" />
     <ProjectReference Include="../RHI.Linux/RHI.Linux.csproj" />
   </ItemGroup>
 

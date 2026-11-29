@@ -2,6 +2,7 @@
 
 using RenoDXCommander.Services;
 using RhiLinux.Cli;
+using RhiLinux.Core;
 using RhiLinux.Steam;
 
 namespace RhiLinux;

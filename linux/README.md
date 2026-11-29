@@ -3,11 +3,20 @@
 A command-line port of RHI's install core for Steam games running under Proton on Linux:
 **ReShade (add-on build) + RenoDX**, or **ReShade + Luma**, put into the game folder the same way RHI does on Windows.
 
-It doesn't fork RHI's logic. `RHI.Linux.csproj` compiles RHI's own portable services straight from
+Two front ends share one core:
+
+| Project | What it is |
+|---|---|
+| `RHI.Linux.Core` | RHI's install logic plus the Linux shims, Steam scanner and ReShade deployer (library) |
+| `RHI.Linux` | `rhi`, the command line |
+| `RHI.Linux.Gui` | `rhi-gui`, a desktop app (Avalonia): game list, details, install / remove / update buttons |
+| `RHI.Linux.Tests` | xUnit tests |
+
+It doesn't fork RHI's logic. `RHI.Linux.Core.csproj` compiles RHI's own portable services straight from
 `../RenoDXCommander` (linked files): `ManifestService`, `RenoDXDbService`, `WikiService`, `ModInstallService`,
 `LumaService`, `ReShadeUpdateService`, `GraphicsApiDetector`, `PeHeaderService`, `GameDetectionService`
 (engine detection + name matching), `RenoDxZipPackage`, `GitHubETagCache` and helpers. Merging upstream RHI
-brings their fixes along. The Windows-only parts they depend on are small shims in `RHI.Linux/Shims/`.
+brings their fixes along. The Windows-only parts they depend on are small shims in `RHI.Linux.Core/Shims/`.
 
 ## Build and test
 
@@ -19,7 +28,18 @@ cd ~/Projects/rhi-linux
 dotnet test linux/RHI.Linux.Tests/RHI.Linux.Tests.csproj
 dotnet publish linux/RHI.Linux/RHI.Linux.csproj -c Release -o ~/.local/share/rhi-linux
 ln -sf ~/.local/share/rhi-linux/rhi ~/.local/bin/rhi
+
+dotnet run --project linux/RHI.Linux.Gui                 # the desktop app
+dotnet publish linux/RHI.Linux.Gui/RHI.Linux.Gui.csproj -c Release -o ~/.local/share/rhi-linux-gui
 ```
+
+## The desktop app
+
+`rhi-gui` shows your Steam games on the left (search, and a switch for native Linux games) and the selected
+game's details on the right: engine, API, bitness, Proton, a warning when the Proton build hides HDR, what
+RHI installed, buttons for ReShade + RenoDX / ReShade + Luma / ReShade only / Remove, and the launch option
+with a Copy button. Refresh re-reads Steam and the mod lists; Update all updates everything RHI installed.
+Progress and results go to the log at the bottom. It uses the same records as `rhi`, so both can be used.
 
 ## Use
 

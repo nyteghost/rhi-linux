@@ -1,0 +1,131 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:RhiLinux.Gui.ViewModels"
+        xmlns:sys="using:System"
+        x:Class="RhiLinux.Gui.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="RHI for Linux"
+        Width="1180" Height="760" MinWidth="820" MinHeight="520">
+
+  <Grid RowDefinitions="Auto,*,Auto,150">
+
+    <!-- Top bar -->
+    <Grid Grid.Row="0" ColumnDefinitions="300,*,Auto,Auto" Margin="12,10,12,6">
+      <TextBox Grid.Column="0" Watermark="Search games" Text="{Binding SearchText}" />
+      <CheckBox Grid.Column="1" Margin="12,0,0,0" Content="Show native Linux games"
+                IsChecked="{Binding ShowNative}" />
+      <Button Grid.Column="2" Margin="8,0,0,0" Content="Refresh"
+              Command="{Binding RefreshCommand}" IsEnabled="{Binding IsIdle}" />
+      <Button Grid.Column="3" Margin="8,0,0,0" Content="Update all"
+              ToolTip.Tip="Newer ReShade, RenoDX addons and Luma builds for every game RHI installed them in"
+              Command="{Binding UpdateAllCommand}" IsEnabled="{Binding IsIdle}" />
+    </Grid>
+
+    <!-- Game list | detail -->
+    <Grid Grid.Row="1" ColumnDefinitions="300,*" Margin="12,0,12,0">
+
+      <ListBox Grid.Column="0" ItemsSource="{Binding FilteredGames}" SelectedItem="{Binding SelectedGame}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameItemViewModel">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding ListStatus}" Classes="muted" FontSize="12"
+                         Margin="8,0,0,0" VerticalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <ScrollViewer Grid.Column="1" Margin="16,0,0,0">
+        <StackPanel Spacing="14" IsVisible="{Binding HasSelection}" Margin="0,0,8,12">
+
+          <!-- Header -->
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding SelectedGame.Name}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <WrapPanel>
+              <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.EngineLabel}" /></Border>
+              <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.ApiLabel}" /></Border>
+              <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.BitLabel}" /></Border>
+              <Border Classes="badge"><TextBlock Text="{Binding SelectedGame.ProtonLabel}" /></Border>
+            </WrapPanel>
+          </StackPanel>
+
+          <!-- Proton warning -->
+          <Border IsVisible="{Binding SelectedGame.ProtonWarning}" Background="#33E0A030"
+                  BorderBrush="#99E0A030" BorderThickness="1" CornerRadius="6" Padding="12,8">
+            <TextBlock Text="{Binding SelectedGame.ProtonWarningText}" TextWrapping="Wrap" />
+          </Border>
+
+          <!-- Components -->
+          <Border BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="6" Padding="12,4">
+            <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="ReShade" FontWeight="SemiBold" Margin="0,8" />
+              <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedGame.ReShadeStatus}" TextWrapping="Wrap" Margin="0,8" />
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="RenoDX" FontWeight="SemiBold" Margin="0,8" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedGame.RenoDxStatus}" TextWrapping="Wrap" Margin="0,8" />
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="Luma" FontWeight="SemiBold" Margin="0,8" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedGame.LumaStatus}" TextWrapping="Wrap" Margin="0,8" />
+            </Grid>
+          </Border>
+
+          <!-- Actions -->
+          <WrapPanel>
+            <Button Margin="0,0,8,8" Classes="accent" Content="{Binding SelectedGame.InstallRenoDxLabel}"
+                    IsVisible="{Binding SelectedGame.CanInstallRenoDx}" IsEnabled="{Binding IsIdle}"
+                    Command="{Binding InstallRenoDxCommand}" />
+            <Button Margin="0,0,8,8" Content="{Binding SelectedGame.InstallLumaLabel}"
+                    IsVisible="{Binding SelectedGame.CanInstallLuma}" IsEnabled="{Binding IsIdle}"
+                    Command="{Binding InstallLumaCommand}" />
+            <Button Margin="0,0,8,8" Content="Install ReShade only"
+                    IsVisible="{Binding SelectedGame.CanInstallReShade}" IsEnabled="{Binding IsIdle}"
+                    Command="{Binding InstallReShadeOnlyCommand}" />
+            <Button Margin="0,0,8,8" Content="Remove"
+                    IsVisible="{Binding SelectedGame.IsInstalled}" IsEnabled="{Binding IsIdle}"
+                    Command="{Binding UninstallCommand}" />
+          </WrapPanel>
+          <StackPanel Spacing="2">
+            <CheckBox IsChecked="{Binding ForceReplace}"
+                      Content="Replace a DLL with the same name that isn't ReShade (kept as .original and restored on remove)" />
+            <CheckBox IsChecked="{Binding PurgeIni}"
+                      Content="On remove, also delete the ReShade.ini RHI created" />
+          </StackPanel>
+
+          <!-- Launch option -->
+          <StackPanel Spacing="6">
+            <TextBlock Text="Steam launch option" FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" FontFamily="monospace"
+                       Text="{Binding SelectedGame.LaunchOption, Mode=OneWay}" />
+              <Button Grid.Column="1" Margin="8,0,0,0" Content="Copy" VerticalAlignment="Top"
+                      Click="CopyLaunchOption_Click" />
+            </Grid>
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Paste it into the game's Properties > General > Launch Options in Steam. Turn HDR on for the monitor in KDE and in the game, then press Home in game for the ReShade menu." />
+          </StackPanel>
+
+          <!-- Paths -->
+          <StackPanel Spacing="4">
+            <TextBlock Text="Exe folder" FontWeight="SemiBold" />
+            <TextBox IsReadOnly="True" TextWrapping="Wrap" Text="{Binding SelectedGame.ExeFolder, Mode=OneWay}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <!-- Status -->
+    <TextBlock Grid.Row="2" Margin="12,8,12,4" Text="{Binding Status}" TextWrapping="Wrap" />
+
+    <!-- Log -->
+    <Border Grid.Row="3" Margin="12,0,12,12" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="6">
+      <ScrollViewer x:Name="LogScroll">
+        <ItemsControl ItemsSource="{Binding Log}" Margin="8,4,8,10">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sys:String">
+              <SelectableTextBlock Text="{Binding}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</Window>

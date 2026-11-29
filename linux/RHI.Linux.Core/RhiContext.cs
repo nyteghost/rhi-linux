@@ -9,7 +9,7 @@ using RenoDXCommander.Services;
 using RhiLinux.Install;
 using RhiLinux.Steam;
 
-namespace RhiLinux.Cli;
+namespace RhiLinux.Core;
 
 /// <summary>Everything RHI works out about one game before installing.</summary>
 public sealed record GameInfo(
@@ -49,8 +49,11 @@ public sealed class RhiContext : IDisposable
     public List<LumaMod> LumaMods { get; private set; } = new();
     public string ModSource { get; private set; } = "none";
 
+    public SteamLibraryScanner Scanner { get; }
+
     public RhiContext(SteamLibraryScanner scanner)
     {
+        Scanner = scanner;
         GameDetectionService.LinuxSteamScanner = scanner;
 
         var token = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? Environment.GetEnvironmentVariable("RHI_GITHUB_TOKEN");
@@ -143,9 +146,12 @@ public sealed class RhiContext : IDisposable
 
     // ── Games ──────────────────────────────────────────────────────────────────
 
+    /// <summary>Which Proton Steam runs the game with (null when Steam's config.vdf can't be found).</summary>
+    public CompatTool? CompatToolFor(SteamGame game) => SteamCompat.ForApp(Scanner.SteamRoots, game.AppId);
+
     public List<SteamGame> ScanGames()
     {
-        var games = GameDetectionService.LinuxSteamScanner!.FindGames();
+        var games = Scanner.FindGames();
         return games.Where(g => !IsBlacklisted(g.Name)).ToList();
     }
 
