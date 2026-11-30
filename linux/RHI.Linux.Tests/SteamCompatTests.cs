@@ -86,4 +86,12 @@ public class SteamCompatTests
         Assert.Equal("GE-Proton11-12", tool?.Name);
         Assert.Null(SteamCompat.ForApp(new[] { t.Path }, 2947440));
     }
+
+    [Theory]
+    [InlineData("proton_experimental", "Proton Experimental")]
+    [InlineData("proton_10", "Proton 10")]
+    [InlineData("proton_hotfix", "Proton Hotfix")]
+    [InlineData("GE-Proton10-12", "GE-Proton10-12")]
+    public void Valve_tool_names_are_shown_readably(string name, string expected) =>
+        Assert.Equal(expected, CompatTool.DisplayName(name));
 }

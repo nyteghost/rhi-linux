@@ -22,7 +22,21 @@ public enum ProtonHdrSupport
 
 public sealed record CompatTool(string? Name, bool IsGameSetting, ProtonHdrSupport Hdr)
 {
-    public string Label => Name ?? "Steam default (Proton Experimental)";
+    public string Label => Name == null ? "Steam default (Proton Experimental)" : DisplayName(Name);
+
+    /// <summary>
+    /// Valve's internal tool names in a readable form: proton_experimental → "Proton Experimental",
+    /// proton_10 → "Proton 10", proton_hotfix → "Proton Hotfix". Other tools (GE-Proton10-12, proton-cachyos-…)
+    /// keep their own names.
+    /// </summary>
+    public static string DisplayName(string name)
+    {
+        if (!name.StartsWith("proton_", StringComparison.OrdinalIgnoreCase)) return name;
+        var rest = name["proton_".Length..];
+        var words = rest.Split('_', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Length > 0 && char.IsLetter(w[0]) ? char.ToUpperInvariant(w[0]) + w[1..] : w);
+        return "Proton " + string.Join(' ', words);
+    }
 
     /// <summary>Label plus where the setting comes from, e.g. "proton_10 (Steam's default for all games)".</summary>
     public string Describe => Name == null || IsGameSetting ? Label : $"{Label} (Steam's default for all games)";
