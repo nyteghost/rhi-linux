@@ -96,6 +96,7 @@ public static class LauncherGames
         RootPath = dir,
         ExePath = exe,
         Launcher = launcher.Name,
+        FaugusGameId = launcher.FaugusGameId,
         LutrisSlug = launcher.Source == GameSource.Lutris
             ? $"{launcher.LutrisSlug ?? LibraryGame.Slug(launcher.Name)}/{LibraryGame.Slug(name)}"
             : launcher.LutrisSlug,

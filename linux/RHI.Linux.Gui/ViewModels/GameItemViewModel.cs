@@ -94,7 +94,7 @@ public sealed partial class GameItemViewModel : ObservableObject
         get
         {
             if (!HasWindowsExe) return "Native";
-            var tag = Info.Game.Launcher != null ? RhiLinux.Launchers.LauncherGames.ShortName(Info.Game.Launcher) : Info.Game.Source switch { GameSource.SteamShortcut => "Shortcut", GameSource.Lutris => "Lutris", _ => "" };
+            var tag = Info.Game.Launcher != null ? RhiLinux.Launchers.LauncherGames.ShortName(Info.Game.Launcher) : Info.Game.Source switch { GameSource.SteamShortcut => "Shortcut", GameSource.Lutris => "Lutris", GameSource.Faugus => "Faugus", _ => "" };
             var state = InstallState();
             if (tag.Length == 0) return state;
             return state.Length == 0 ? tag : $"{tag} · {state}";

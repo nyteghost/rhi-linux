@@ -64,6 +64,9 @@ rhi update                    # newer ReShade / RenoDX addons / Luma builds for 
   when a compatibility tool is set for them (shortcut › Properties › Compatibility); rhi warns when none is.
 - Lutris Wine games: `~/.local/share/lutris/pga.db` and each game's YAML (Flatpak Lutris too). Lutris has no
   launch options box, so rhi tells you the DLL override to add in Configure › Runner options › DLL overrides.
+- Faugus Launcher games: `~/.local/share/faugus-launcher/games.json` (older `~/.config` location and Flatpak too). A Steam shortcut Faugus made
+  (`faugus-launcher --game <id>`) is listed once, as the Faugus game. The DLL override and HDR variables go in the
+  game's Launch Arguments in Faugus, which apply from Faugus and from that shortcut.
 - Games inside a launcher (Battle.net, Rockstar, EA app/Origin, Ubisoft Connect, Epic, GOG Galaxy, Amazon) that
   runs from Lutris or a Steam shortcut: rhi looks in the launcher's Wine prefix (`drive_c/Program Files…`) and
   lists each game by its folder name. The launcher itself isn't listed. The DLL override or launch option goes on

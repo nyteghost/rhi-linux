@@ -7,7 +7,7 @@ using RenoDXCommander.Services;
 
 namespace RhiLinux.Steam;
 
-public enum GameSource { Steam, SteamShortcut, Lutris }
+public enum GameSource { Steam, SteamShortcut, Lutris, Faugus }
 
 /// <summary>
 /// A game from one of the libraries RHI reads: a Steam app, a non-Steam shortcut in Steam ("Add a game"),
@@ -30,6 +30,12 @@ public sealed record LibraryGame(int AppId, string Name, string InstallDir, stri
     /// <summary>For a game found inside a launcher's prefix (Battle.net, Rockstar…): the launcher entry's name.</summary>
     public string? Launcher { get; init; }
 
+    /// <summary>Faugus Launcher's id for the game; also set on a Steam shortcut that starts a Faugus game.</summary>
+    public string? FaugusGameId { get; init; }
+
+    /// <summary>The game's current launch arguments in Faugus (env vars, wrappers), kept when RHI adds its own.</summary>
+    public string? LaunchArguments { get; init; }
+
     /// <summary>Steam's id for a shortcut: the unsigned form of AppId (compatdata folder, CompatToolMapping key).</summary>
     public uint ShortcutId => unchecked((uint)AppId);
 
@@ -39,6 +45,8 @@ public sealed record LibraryGame(int AppId, string Name, string InstallDir, stri
         GameSource.SteamShortcut when Launcher != null => $"shortcut:{ShortcutId}/{Slug(Name)}",
         GameSource.SteamShortcut => $"shortcut:{ShortcutId}",
         GameSource.Lutris => $"lutris:{LutrisSlug}",
+        GameSource.Faugus when Launcher != null => $"faugus:{FaugusGameId}/{Slug(Name)}",
+        GameSource.Faugus => $"faugus:{FaugusGameId}",
         _ => AppId.ToString(),
     };
 
@@ -46,6 +54,7 @@ public sealed record LibraryGame(int AppId, string Name, string InstallDir, stri
     {
         GameSource.SteamShortcut => "Steam shortcut",
         GameSource.Lutris => "Lutris",
+        GameSource.Faugus => "Faugus",
         _ => "Steam",
     }) + (Launcher != null ? $" · {Launcher}" : "");
 
@@ -60,7 +69,12 @@ public sealed record LibraryGame(int AppId, string Name, string InstallDir, stri
     }
 
     /// <summary>Store name for RHI's install records.</summary>
-    public string StoreName => Source == GameSource.Lutris ? "Lutris" : "Steam";
+    public string StoreName => Source switch
+    {
+        GameSource.Lutris => "Lutris",
+        GameSource.Faugus => "Faugus",
+        _ => "Steam",
+    };
 
     public DetectedGame ToDetectedGame() => new()
     {

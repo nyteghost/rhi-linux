@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using RenoDXCommander;
 using RenoDXCommander.Models;
 using RenoDXCommander.Services;
+using RhiLinux.Faugus;
 using RhiLinux.Install;
 using RhiLinux.Launchers;
 using RhiLinux.Lutris;
@@ -162,6 +163,7 @@ public sealed class RhiContext : IDisposable
     /// <summary>Also list non-Steam shortcuts and Lutris Wine games (both on by default).</summary>
     public bool IncludeShortcuts { get; set; } = true;
     public bool IncludeLutris { get; set; } = true;
+    public bool IncludeFaugus { get; set; } = true;
 
     /// <summary>
     /// Steam games, then non-Steam shortcuts, then Lutris games, then games found inside launcher prefixes
@@ -170,7 +172,13 @@ public sealed class RhiContext : IDisposable
     public List<LibraryGame> ScanGames()
     {
         var all = new List<LibraryGame>(Scanner.FindGames());
-        if (IncludeShortcuts) all.AddRange(SteamShortcuts.Find(Scanner.SteamRoots));
+        // Faugus before shortcuts: a Steam shortcut Faugus made starts the same game, and Faugus has its settings
+        var faugus = IncludeFaugus ? FaugusLibrary.FindForCurrentUser() : new List<LibraryGame>();
+        all.AddRange(faugus);
+        var faugusIds = new HashSet<string>(faugus.Select(g => g.FaugusGameId!), StringComparer.Ordinal);
+        if (IncludeShortcuts)
+            all.AddRange(SteamShortcuts.Find(Scanner.SteamRoots)
+                .Where(s => s.FaugusGameId == null || !faugusIds.Contains(s.FaugusGameId)));
         if (IncludeLutris) all.AddRange(LutrisLibrary.FindForCurrentUser());
 
         var entries = new List<LibraryGame>();

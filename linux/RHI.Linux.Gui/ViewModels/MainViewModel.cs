@@ -81,7 +81,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var steam = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.Steam);
             var shortcuts = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.SteamShortcut);
             var lutris = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.Lutris);
-            Status = $"{steam} Steam · {shortcuts} shortcuts · {lutris} Lutris games · {ctx.AllMods.Count} RenoDX mods ({ctx.ModSource}) · {ctx.LumaMods.Count} Luma mods";
+            var faugus = _all.Count(g => g.HasWindowsExe && g.Info.Game.Source == GameSource.Faugus);
+            Status = $"{steam} Steam · {shortcuts} shortcuts · {lutris} Lutris · {faugus} Faugus · {ctx.AllMods.Count} RenoDX mods ({ctx.ModSource}) · {ctx.LumaMods.Count} Luma mods";
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException
                                        or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException)
@@ -140,9 +141,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             game.RefreshInstalled();
             if (result.Ok)
             {
-                Status = game.Info.Game.Source == GameSource.Lutris
-                    ? $"Installed in {game.Name}. Add the DLL override in Lutris, then turn HDR on in the game."
-                    : $"Installed in {game.Name}. Copy the launch option into Steam, then turn HDR on in the game.";
+                Status = game.Info.Game.Source switch
+                {
+                    GameSource.Lutris => $"Installed in {game.Name}. Add the DLL override in Lutris, then turn HDR on in the game.",
+                    GameSource.Faugus => $"Installed in {game.Name}. Add the launch arguments in Faugus, then turn HDR on in the game.",
+                    _ => $"Installed in {game.Name}. Copy the launch option into Steam, then turn HDR on in the game.",
+                };
                 if (result.Launch != null) AddLog($"{result.Launch.Title}: {result.Launch.Value}");
             }
             else

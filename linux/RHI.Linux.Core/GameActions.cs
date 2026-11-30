@@ -80,6 +80,15 @@ public sealed class GameActions
         var dlls = new[] { reShadeDll };
         return game.Source switch
         {
+            GameSource.Faugus => new LaunchSetup(
+                "Faugus launch arguments",
+                FaugusArguments(dlls, game.LaunchArguments),
+                "In Faugus: select the game > Edit, and replace Launch Arguments with this whole line. It already " +
+                "includes what the game had there" +
+                (string.IsNullOrWhiteSpace(game.LaunchArguments) ? "" : $" ({game.LaunchArguments})") + ". " +
+                "They apply when you start it from Faugus and from a Steam shortcut Faugus made. HDR needs a GE-Proton " +
+                "or Proton-CachyOS runner. Turn HDR on for the monitor in KDE and in the game, then press Home in game " +
+                "for the ReShade menu."),
             GameSource.Lutris => new LaunchSetup(
                 "Lutris DLL override",
                 ProtonLaunch.DllOverrides(dlls).Replace(";", "  "),
@@ -108,6 +117,12 @@ public sealed class GameActions
         var dlls = new[] { reShadeDll };
         const string shared = " It applies to every game started from the launcher; games without ReShade in their " +
                               "folder aren't affected. Restart the launcher after changing it.";
+        if (game.Source == GameSource.Faugus)
+            return new LaunchSetup(
+                $"Faugus launch arguments (on {game.Launcher})",
+                FaugusArguments(dlls, game.LaunchArguments),
+                $"This game starts from {game.Launcher}, so set them there. In Faugus: select {game.Launcher} > Edit, " +
+                "and replace Launch Arguments with this whole line (it includes what was there already)." + shared);
         return game.Source == GameSource.Lutris
             ? new LaunchSetup(
                 $"Lutris DLL override (on {game.Launcher})",
@@ -123,9 +138,52 @@ public sealed class GameActions
                 "Launch Options in Steam, after anything already there." + shared);
     }
 
+    /// <summary>
+    /// The whole Launch Arguments line for Faugus: RHI's variables first, then everything the game already had
+    /// (wrapper programs such as a custom launcher script, other variables). Faugus reads KEY=VALUE words as
+    /// environment variables and runs the rest in front of the game, so a wrapper must not be lost. An existing
+    /// WINEDLLOVERRIDES is merged with RHI's; no %command% in Faugus.
+    /// </summary>
+    public static string FaugusArguments(IEnumerable<string> dlls, string? existing = null)
+    {
+        var overrides = new List<string>();
+        foreach (var o in ProtonLaunch.DllOverrides(dlls).Split(';', StringSplitOptions.RemoveEmptyEntries)) overrides.Add(o);
+        var ourKeys = new HashSet<string>(StringComparer.Ordinal) { "PROTON_ENABLE_WAYLAND", "PROTON_ENABLE_HDR", "WINEDLLOVERRIDES" };
+
+        var rest = new List<string>();
+        foreach (var token in SplitArguments(existing ?? ""))
+        {
+            var eq = token.IndexOf('=');
+            var key = eq > 0 ? token[..eq] : null;
+            if (key == null || !System.Text.RegularExpressions.Regex.IsMatch(key, "^[A-Za-z_][A-Za-z0-9_]*$") || !ourKeys.Contains(key))
+            {
+                rest.Add(token);
+                continue;
+            }
+            if (key != "WINEDLLOVERRIDES") continue; // RHI sets these to 1 itself
+            foreach (var o in token[(eq + 1)..].Trim('"', '\'').Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var dll = o.Split('=')[0];
+                if (!overrides.Any(x => x.Split('=')[0].Equals(dll, StringComparison.OrdinalIgnoreCase))) overrides.Add(o);
+            }
+        }
+        var line = $"PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 WINEDLLOVERRIDES=\"{string.Join(';', overrides)}\"";
+        return rest.Count == 0 ? line : line + " " + string.Join(' ', rest);
+    }
+
+    /// <summary>Splits like a shell: spaces separate words, quotes keep spaces inside a word.</summary>
+    internal static List<string> SplitArguments(string s) =>
+        System.Text.RegularExpressions.Regex.Matches(s, @"(?:[^\s""']+|""[^""]*""|'[^']*')+")
+            .Select(m => m.Value).ToList();
+
     /// <summary>What to do about the launch option / DLL override once ReShade is gone.</summary>
     public static string AfterUninstallNote(LibraryGame game) =>
-        (game.Source == GameSource.Lutris ? "The DLL override" : "The WINEDLLOVERRIDES launch option") +
+        (game.Source switch
+        {
+            GameSource.Lutris => "The DLL override",
+            GameSource.Faugus => "The WINEDLLOVERRIDES launch argument in Faugus",
+            _ => "The WINEDLLOVERRIDES launch option",
+        }) +
         " is harmless now (Wine falls back to its own DLL); remove it whenever you like.";
 
     /// <summary>
@@ -166,7 +224,8 @@ public sealed class GameActions
     /// <summary>A warning about how Steam runs the game, or null when it's fine for HDR.</summary>
     public static string? ProtonWarning(LibraryGame game, CompatTool? tool)
     {
-        if (game.Source == GameSource.Lutris) return null;
+        if (game.Source is GameSource.Lutris or GameSource.Faugus) return null;
+        if (game.Source == GameSource.SteamShortcut && !SteamShortcuts.RunsWindowsExe(game)) return null;
         if (game.Source == GameSource.SteamShortcut && (tool == null || !tool.IsGameSetting))
             return (game.Launcher != null ? $"The {game.Launcher} shortcut" : "This shortcut") +
                    " has no Proton set, so Steam would start the .exe directly and it won't run. In Steam: " +
@@ -181,6 +240,8 @@ public sealed class GameActions
     public static string RunnerLabel(LibraryGame game, CompatTool? tool) => game.Source switch
     {
         GameSource.Lutris => game.WineVersion != null ? $"Lutris · {game.WineVersion}" : "Lutris · default Wine",
+        GameSource.Faugus => game.WineVersion != null ? $"Faugus · {game.WineVersion}" : "Faugus · default runner",
+        GameSource.SteamShortcut when !SteamShortcuts.RunsWindowsExe(game) => "Linux launcher",
         GameSource.SteamShortcut when tool == null || !tool.IsGameSetting => "No Proton set",
         _ => tool?.Label ?? "Proton unknown",
     };

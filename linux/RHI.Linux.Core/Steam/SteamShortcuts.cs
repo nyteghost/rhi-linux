@@ -64,10 +64,18 @@ public static class SteamShortcuts
             {
                 Source = GameSource.SteamShortcut,
                 ExePath = exe,
+                FaugusGameId = RhiLinux.Faugus.FaugusLibrary.GameIdFromShortcut(exe, s.GetString("LaunchOptions")),
             });
         }
         return list;
     }
 
     private static string Unquote(string? s) => (s ?? "").Trim().Trim('"');
+
+    /// <summary>
+    /// True when Steam starts the shortcut's .exe itself, so it needs a Proton set in Steam. A shortcut to a
+    /// Linux launcher (Faugus, Lutris, Heroic, umu-run…) runs Proton through that launcher instead.
+    /// </summary>
+    public static bool RunsWindowsExe(LibraryGame shortcut) =>
+        shortcut.ExePath?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true;
 }
